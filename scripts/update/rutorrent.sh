@@ -9,6 +9,7 @@ if [ -f /install/.rutorrent.lock ]; then
     . /etc/swizzin/sources/functions/php
     # also after a PHP version change. What a step refuses is said, and tried again at the next box update
     rutorrent_user_config && rutorrent_setup || rc=1
+    rutorrent_plugins_update || rc=1
 
     # Only a clone of its own: a copy without .git would make git act on /srv/rutorrent itself.
     if [[ -d $cqbdir/.git && $(git -C "$cqbdir" config --get remote.origin.url) == "$rutorrent_cqb_url" ]]; then

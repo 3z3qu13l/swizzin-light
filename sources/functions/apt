@@ -309,11 +309,11 @@ apt_remove() {
 }
 export -f apt_remove
 
-# apt_remove_installed <package or pattern>...: removes those installed: apt stops on a package it does not know, and what
+# apt_remove_installed <package or pattern>...: removes those installed, half installed included: apt stops on a package it does not know, and what
 # swizzin builds is in no repository
 function apt_remove_installed() {
     local names
-    mapfile -t names < <(dpkg-query -W -f='${db:Status-Status} ${Package}\n' "$@" 2> /dev/null | awk '$1 == "installed" {print $2}')
+    mapfile -t names < <(dpkg-query -W -f='${db:Status-Status} ${Package}\n' "$@" 2> /dev/null | awk '$1 !~ /^(not-installed|config-files)$/ {print $2}')
     ((${#names[@]} == 0)) || apt_remove "${names[@]}"
 }
 export -f apt_remove_installed

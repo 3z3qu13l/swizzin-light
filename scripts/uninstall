@@ -1,7 +1,6 @@
 #!/bin/bash
 # box uninstall: removes every app swizzin installed (nginx last), then swizzin itself. The user, their home and the packages
 # swizzin installs for itself stay
-# shellcheck disable=SC2154 # log is exported by globals.sh
 
 #shellcheck source=sources/globals.sh
 . /etc/swizzin/sources/globals.sh

@@ -71,6 +71,20 @@ check "kept settings that cannot be read whole are copied aside" "new" "$(cat "$
 echo "new" | _write_user_file user1 "$home/conf"
 _as_user user1 ln -sf /root/secret "$home/conf"
 _rewrite_file user1 "$home/conf" sed "s/root's/taken/"
+echo 'mine' | _as_user user1 tee "$home/.bash_login" >/dev/null
+_home_startup user1
+check "what a login reads is there" "" "$(for f in .bashrc .profile .bash_profile .inputrc $home_startup_files $home_startup_dirs; do [[ -e $home/$f ]] || echo "$f"; done)"
+check "a login reads what it did" ". ~/.bash_login user1" "$(cat "$home/.bash_profile") $(stat -c %U "$home/.bash_profile")"
+echo 'own' | _as_user user1 tee "$home/.bash_profile" >/dev/null
+_home_startup user1
+check "the user's own file stays" own "$(cat "$home/.bash_profile")"
+
+swizdb set app/key one
+mv() { return 1; }
+check_rc "a value that cannot be written" 1 swizdb set app/key two
+unset -f mv
+check "leaves the former one, and no draft" "one " "$(swizdb get app/key) $(find "$dbdir" -name '.set.*')"
+
 echo "taken" | _write_user_file user1 "$home/conf"
 check "a planted link to root's file is not followed" "root's root" "$(cat /root/secret) $(stat -c %U /root/secret)"
 chmod 600 /root/secret

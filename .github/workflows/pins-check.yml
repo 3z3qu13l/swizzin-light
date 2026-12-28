@@ -1,6 +1,6 @@
 name: pins-check
-# Weekly: the versions swizzin pins (acme.sh, Boost, the qBittorrent and rTorrent build sources...)
-# compared with their newest upstream release. One open issue lists what is behind, with a comment each time that list
+# Weekly: the versions swizzin pins (acme.sh, Boost, Node.js, the qBittorrent and rTorrent build sources, ruTorrent's
+# plugins...) compared with their newest upstream release, and their archives with the pinned sha256. One open issue lists what is behind, with a comment each time that list
 # changes; it is closed once every pin is current
 on:
   schedule:
@@ -12,6 +12,7 @@ permissions:
 jobs:
   pins-check:
     runs-on: ubuntu-26.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Compare the pinned versions with upstream

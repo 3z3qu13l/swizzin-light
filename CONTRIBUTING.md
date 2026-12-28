@@ -69,6 +69,7 @@ Root builds or runs these, so a new release reaches a server only once it is cha
 - libtorrent-rasterbar and Boost (`sources/functions/libtorrent`): `libtorrent_tag` and `libtorrent_commit` per branch, `BOOST_VERSION` and `boost_sha256`. The keys of the tables stay quoted: shfmt rewrites an unquoted `[a-b]`.
 - qt6-swizzin and zlib-ng (`sources/functions/qbittorrent`): for Debian 12 only.
 - acme.sh (`sources/functions/letsencrypt`), the fancyindex theme (`sources/functions/fancyindex`), swizdash (`sources/functions/swizdash`): their version and sha256.
-- ruTorrent's third-party plugins (`sources/functions/rutorrent`): a commit each.
+- ruTorrent's third-party plugins (`sources/functions/rutorrent`): `rutorrent_plugin_commit`. Read the changes first, and check that swizzin's patch (`sources/patches/rutorrent`) still applies. `box update` installs them again on the servers.
+- Node.js (`sources/functions/npm`): `nodesource_major`, the newest LTS.
 
 Then the changelog, and a build and `box test` on a VM: Debian 13, and Debian 12 for a change of Qt or zlib-ng.

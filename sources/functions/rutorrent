@@ -55,13 +55,11 @@ function rutorrent_install() {
     apt_install rar unrar
 
     if [[ ! -d /srv/rutorrent/plugins/filemanager ]]; then
-        rutorrent_fm_clone || {
-            echo_error "git of file-manager plugin to main plugins seems to have failed"
-        }
+        rutorrent_plugin_install filemanager
     fi
 
     if [[ ! -d /srv/rutorrent/plugins/ratiocolor ]]; then
-        rutorrent_ratiocolor_install
+        rutorrent_plugin_install ratiocolor
     fi
 
     if rutorrent_geoip_wanted; then
@@ -576,46 +574,70 @@ function rutorrent_club_quickbox() {
     chmod -R u=rwX,go=rX "$dest"
 }
 
-# The ratiocolor plugin, set to colour the ratio's text rather than its cell
-function rutorrent_ratiocolor_install() {
-    _rutorrent_plugin_clone ratiocolor https://github.com/Gyran/rutorrent-ratiocolor 3ab4962be86d17fb83649b6db44767796ee377de && return 0
-    echo_error "Could not install ratiocolor (see $log). To retry: box rtx install-plugin ratiocolor"
-    return 1
+# The plugins that are not ruTorrent's own: their repository, and the commit installed, whose files a change upstream cannot
+# alter. The file manager and its media plugin (box rtx), which uses its classes, go together
+declare -gA rutorrent_plugin_repo=(
+    ["ratiocolor"]=https://github.com/Gyran/rutorrent-ratiocolor
+    ["filemanager"]=https://github.com/nelu/rutorrent-filemanager
+    ["filemanager-media"]=https://github.com/nelu/rutorrent-filemanager-media
+)
+declare -gA rutorrent_plugin_commit=(
+    ["ratiocolor"]=3ab4962be86d17fb83649b6db44767796ee377de
+    ["filemanager"]=b88cf1faad2a10203ca916cab2004e50beabdbc8
+    ["filemanager-media"]=1194807ff29c4be264f2f5701b028c3a5de07809
+)
+
+# _rutorrent_plugin_id <plugin>: prints what swizzin installs of it: its commit and the checksum of swizzin's patch
+function _rutorrent_plugin_id() {
+    echo "${rutorrent_plugin_commit[$1]} $(cat "/etc/swizzin/sources/patches/rutorrent/$1-escape.patch" 2> /dev/null | sha256sum | cut -c1-16)"
 }
 
-# _rutorrent_plugin_clone <plugin> <repository> <commit>: puts the plugin in ruTorrent at that commit, whose files a change
-# upstream cannot alter, with swizzin's edits (_rutorrent_plugin_edit). Prepared aside: a clone that is cut, or stays on
-# another commit, is never served
-function _rutorrent_plugin_clone() {
-    local tmp rc=1
+# rutorrent_plugin_install <plugin>: puts one of these plugins in ruTorrent, in place of the one there, whose conf.php stays when
+# an admin changed it, and whose other changes are saved in /root. Prepared aside: a clone that is cut, or stays on another commit, is never served. Fails, with a message,
+# the one there left as it is
+function rutorrent_plugin_install() {
+    local plugin=$1 old=/srv/rutorrent/plugins/$1 changes=/root/rutorrent-$1.diff tmp rc=1
     tmp=$(mktemp -d -p /srv) || return 1
-    if git clone -q "$2" "$tmp/p" >> "$log" 2>&1 && git -C "$tmp/p" checkout -q "$3" >> "$log" 2>&1 &&
-        _rutorrent_plugin_edit "$1" "$tmp/p" && _rutorrent_plugin_swap "$1" "$tmp/p"; then
+    tmp_cleanup_add "$tmp"
+    if [[ -d $old/.git ]] && ! git -C "$old" diff --quiet HEAD 2>> "$log"; then
+        (umask 077 && git -C "$old" diff HEAD > "$changes") || return 1
+        echo_info "What was changed in the ruTorrent plugin ${plugin}, by swizzin or by you, is in ${changes}"
+    fi
+    if git clone -q "${rutorrent_plugin_repo[$plugin]}" "$tmp/p" >> "$log" 2>&1 &&
+        git -C "$tmp/p" checkout -q "${rutorrent_plugin_commit[$plugin]}" >> "$log" 2>&1 && _rutorrent_plugin_edit "$plugin" "$tmp/p" &&
+        { git -C "$old" diff --quiet HEAD -- conf.php > /dev/null 2>&1 || [[ ! -f $old/conf.php ]] || cp -p "$old/conf.php" "$tmp/p/"; } &&
+        _rutorrent_plugin_id "$plugin" > "$tmp/p/.swizzin-version" && _rutorrent_plugin_swap "$plugin" "$tmp/p"; then
         rc=0
+    else
+        echo_error "Could not install the ruTorrent plugin ${plugin} (see $log). To retry: box rtx install-plugin ${plugin}"
     fi
     rm -rf "$tmp"
     return "$rc"
 }
 
-# _rutorrent_plugin_edit <plugin> <folder>
+# _rutorrent_plugin_edit <plugin> <folder>: swizzin's edits of a fresh clone. ratiocolor colours the ratio's text rather than its
+# cell. filemanager and filemanager-media put file names in their dialogs, console and notices as HTML, so a name in a torrent
+# could run a script in the user's session: their patch. Fails when it does not apply
 function _rutorrent_plugin_edit() {
     if [[ $1 == ratiocolor ]]; then
         sed -i 's/changeWhat = "cell-background";/changeWhat = "font";/g' "$2/init.js"
     else
-        rutorrent_fm_escape "$1" "$2"
+        patch -d "$2" -p1 -f --no-backup-if-mismatch < "/etc/swizzin/sources/patches/rutorrent/$1-escape.patch" >> "$log" 2>&1
     fi
 }
 
-# The file manager, at the commit its media plugin (box rtx) was tested with: it uses its classes
-function rutorrent_fm_clone() {
-    _rutorrent_plugin_clone filemanager https://github.com/nelu/rutorrent-filemanager b88cf1faad2a10203ca916cab2004e50beabdbc8
-}
-
-# rutorrent_fm_escape <plugin> <folder>: applies swizzin's patch of filemanager or filemanager-media to its fresh clone: both
-# put file names in their dialogs, console and notices as HTML, so a name in a torrent could run a script in the user's
-# session. Fails when it does not apply. Installed plugins are not patched again: a later fix needs an update step
-function rutorrent_fm_escape() {
-    patch -d "$2" -p1 -f --no-backup-if-mismatch < "/etc/swizzin/sources/patches/rutorrent/$1-escape.patch" >> "$log" 2>&1
+# rutorrent_plugins_update: installs again, for box update, those of these plugins whose commit or patch changed since, then has PHP
+# read them. Fails when one cannot be
+function rutorrent_plugins_update() {
+    local plugin rc=0 updated=
+    for plugin in "${!rutorrent_plugin_repo[@]}"; do
+        [[ -d /srv/rutorrent/plugins/$plugin ]] || continue
+        [[ $(cat "/srv/rutorrent/plugins/$plugin/.swizzin-version" 2> /dev/null) != "$(_rutorrent_plugin_id "$plugin")" ]] || continue
+        echo_info "Updating the ruTorrent plugin ${plugin}"
+        if rutorrent_plugin_install "$plugin"; then updated=1; else rc=1; fi
+    done
+    [[ -z $updated ]] || rutorrent_php_restart
+    return "$rc"
 }
 
 # ruTorrent's geoip plugin reads DB-IP's free IP to City Lite database (CC BY 4.0), which scripts/rutorrent-geoip downloads as
@@ -696,8 +718,14 @@ function _rutorrent_plugin_swap() {
         echo_warn "/srv/rutorrent/plugins is not root's, $1 was not installed"
         return 1
     fi
-    rm -rf "$d"
-    mv "$2" "$d"
+    # a Ctrl-C between the two would leave ruTorrent without the plugin
+    (
+        trap '' INT HUP TERM
+        [[ ! -e $d ]] || mv "$d" "$2.old" || exit 1
+        mv "$2" "$d" && exit 0
+        mv "$2.old" "$d"
+        exit 1
+    )
 }
 
 # _rutorrent_vendor_plugin <plugin>: installs swizzin's copy of a plugin (sources/vendor/README.md) in place of the
@@ -705,6 +733,7 @@ function _rutorrent_plugin_swap() {
 function _rutorrent_vendor_plugin() {
     local tmp rc=0
     tmp=$(mktemp -d -p /srv) || return 1
+    tmp_cleanup_add "$tmp"
     # box update makes sources/ readable by root only
     if cp -r "/etc/swizzin/sources/vendor/$1" "$tmp/p" && chmod -R u=rwX,go=rX "$tmp/p"; then
         _rutorrent_plugin_swap "$1" "$tmp/p" || rc=1
@@ -714,15 +743,6 @@ function _rutorrent_vendor_plugin() {
     fi
     rm -rf "$tmp"
     return "$rc"
-}
-
-# The file manager's media plugin. It plays a file as view.php/<path> under /rutorrent (_rutorrent_nginx_conf), behind its
-# login
-function rutorrent_fm_media_install() {
-    _rutorrent_plugin_clone filemanager-media https://github.com/nelu/rutorrent-filemanager-media.git cddfd9d4c37a8610ee468e3253dad2b8e7359af4 || {
-        echo_warn "Could not download or patch filemanager-media (see $log)"
-        return 1
-    }
 }
 
 # rutorrent_nginx_config: writes ruTorrent's conf when it is missing or needs it, or when box upgrade nginx writes every

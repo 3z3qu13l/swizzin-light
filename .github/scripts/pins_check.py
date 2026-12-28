@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Compares the versions swizzin pins with the newest upstream releases, and checks that the pinned git tags still
-point at their recorded commit. Prints one Markdown line per finding (nothing when all is current), for the weekly
-pins-check workflow. Run from the repository root; GITHUB_TOKEN, when set, raises the GitHub API rate limit."""
+point at their recorded commit and that the pinned archives still have their sha256. Prints one Markdown line per
+finding (nothing when all is current), for the weekly pins-check workflow. Run from the repository root; GITHUB_TOKEN,
+when set, raises the GitHub API rate limit."""
 
+import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 Version = tuple[int, ...]
@@ -80,6 +83,67 @@ def remote_tags(repo: str) -> dict[str, str]:
         else:
             tags.setdefault(name, sha)
     return tags
+
+
+def head(url: str) -> str:
+    """The last commit of a repository's default branch."""
+    out = subprocess.run(["git", "ls-remote", url, "HEAD"], check=True, capture_output=True, text=True, timeout=120)
+    return out.stdout.split("\t")[0]
+
+
+def sha256(url: str) -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": "pins-check"})
+    digest = hashlib.sha256()
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        while chunk := resp.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def archives() -> dict[str, tuple[str, str]]:
+    """The archives swizzin downloads at a pinned version: their name, address and pinned sha256."""
+    functions = "sources/functions/"
+    qb, rt, github = f"{functions}qbittorrent", f"{functions}rtorrent", "https://github.com"
+    rakshasa = pinned(rt, "rtorrent_version")
+    boost = pinned(f"{functions}libtorrent", "BOOST_VERSION")
+    acme = pinned(f"{functions}letsencrypt", "le_acme_version")
+    theme = pinned(f"{functions}fancyindex", "fancyindex_version")
+    swizdash = pinned(f"{functions}swizdash", "swizdash_version")
+    found = {
+        "rTorrent": (f"{github}/rakshasa/rtorrent/archive/refs/tags/v{rakshasa}.tar.gz", pinned(rt, "rtorrent_sha256")),
+        "libtorrent (rTorrent)": (
+            f"{github}/rakshasa/libtorrent/archive/refs/tags/v{rakshasa}.tar.gz",
+            pinned(rt, "libtorrent_rakshasa_sha256"),
+        ),
+        "qBittorrent": (
+            f"{github}/qbittorrent/qBittorrent/archive/release-{pinned(qb, 'qbittorrent_version')}.tar.gz",
+            pinned(qb, "qbittorrent_sha256"),
+        ),
+        "Boost": (
+            f"https://archives.boost.io/release/{boost.replace('_', '.')}/source/boost_{boost}.tar.gz",
+            pinned(f"{functions}libtorrent", "boost_sha256"),
+        ),
+        "acme.sh": (
+            f"{github}/acmesh-official/acme.sh/archive/refs/tags/{acme}.tar.gz",
+            pinned(f"{functions}letsencrypt", "le_acme_sha256"),
+        ),
+        "fancyindex theme": (
+            f"{github}/3z3qu13l/nginx-fancyindex-flat-theme/releases/download/{theme}/nginx-fancyindex-flat-theme.tar.gz",
+            pinned(f"{functions}fancyindex", "fancyindex_sha256"),
+        ),
+        "swizdash": (
+            f"{github}/3z3qu13l/swizzin-dashboard/releases/download/v{swizdash}/swizdash.tar.gz",
+            pinned(f"{functions}swizdash", "swizdash_sha256"),
+        ),
+    }
+    for name, repo, var in (
+        ("qt6-swizzin", "qt6_crossbuild", "qt_swizzin"),
+        ("zlib-ng", "zlib-ng-crossbuild", "zlib_ng"),
+    ):
+        version = pinned(qb, f"{var}_version")
+        url = f"{github}/swizzin/{repo}/releases/download/{version}/debian-bookworm-{name}-amd64.deb"
+        found[name] = (url, pinned(qb, f"{var}_sha256"))
+    return found
 
 
 def newest(tags: list[str], pattern: str) -> str | None:
@@ -188,6 +252,27 @@ def main() -> int:
                 f"- **libtorrent-rasterbar {tag}**: the tag now points at {lt_tags.get(tag)}, "
                 f"not the pinned {lt_commit[branch]}: builds of {branch} are refused"
             )
+
+    node = http_json("https://nodejs.org/dist/index.json")
+    assert isinstance(node, list)
+    have = int(pinned("sources/functions/npm", "nodesource_major"))
+    if (lts := max(ver(release["version"])[0] for release in node if release["lts"])) > have:
+        add("Node.js", f"- **Node.js**: {have} pinned, {lts} is the newest LTS (`nodesource_major`)")
+
+    commits = table("sources/functions/rutorrent", "rutorrent_plugin_commit")
+    for name, url in table("sources/functions/rutorrent", "rutorrent_plugin_repo").items():
+        if (latest := head(url)) != commits[name]:
+            add(
+                name,
+                f"- **{name}**: [{latest[:12]}]({url}/compare/{commits[name]}...{latest}) (`rutorrent_plugin_commit`)",
+            )
+
+    pins = archives()
+    with ThreadPoolExecutor() as pool:
+        sums = dict(zip(pins, pool.map(sha256, [url for url, _ in pins.values()]), strict=True))
+    for name, (url, want) in pins.items():
+        if sums[name] != want:
+            findings.append(f"- **{name}**: [its archive]({url}) no longer has the pinned sha256: installs are refused")
 
     print("\n".join(findings))
     return 0
