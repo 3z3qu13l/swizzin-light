@@ -29,7 +29,7 @@ if [[ -e $rc || -L $rc ]]; then
 fi
 
 echo_progress_start "Removing rTorrent and its library ... "
-remove_rtorrent
+apt_remove_installed rtorrent libtorrent-rakshasa
 echo_progress_done
 
 # the socket folder's entries (rtorrent_socket_acl)

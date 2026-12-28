@@ -22,17 +22,17 @@ _media_access_drop jellyfin >> "$log" 2>&1
 # JELLYFIN_PURGE=yes answers without a question
 if ask_purge jellyfin "Delete Jellyfin's library database, metadata and settings in /var/lib/jellyfin and /etc/jellyfin?"; then
     apt_remove --purge jellyfin-server
-    rm_if_exists /var/lib/jellyfin
+    rm -rf /var/lib/jellyfin
     # system.xml there says the server was set up: with the database gone, a reinstall would refuse to start
-    rm_if_exists /etc/jellyfin
+    rm -rf /etc/jellyfin
 else
     echo_info "Jellyfin's library and settings stay in /var/lib/jellyfin and /etc/jellyfin: a new install uses them again"
 fi
 firststart_drop jellyfin
-rm_if_exists /var/log/jellyfin
-rm_if_exists /var/cache/jellyfin
-rm_if_exists /usr/share/jellyfin/web
+rm -rf /var/log/jellyfin
+rm -rf /var/cache/jellyfin
+rm -rf /usr/share/jellyfin/web
 # without them apt keeps querying the Jellyfin repository on every update
 apt_repo_remove jellyfin /usr/share/keyrings/jellyfin-archive-keyring.gpg /etc/apt/sources.list.d/jellyfin.list
 nginx_app_remove jellyfin
-rm_if_exists /install/.jellyfin.lock
+rm -rf /install/.jellyfin.lock

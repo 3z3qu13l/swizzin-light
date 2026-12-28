@@ -4,11 +4,6 @@
 # Author: liara
 # no-rollback: nginx is the distribution's package, and each config is checked, the former one put back when nginx refuses it
 
-if [[ ! -f /install/.nginx.lock ]]; then
-    echo_error "nginx doesn't appear to be installed. What do you hope to accomplish by running this script?"
-    exit 1
-fi
-
 #shellcheck source=sources/functions/utils
 . /etc/swizzin/sources/functions/utils
 #shellcheck source=sources/functions/letsencrypt
@@ -71,8 +66,7 @@ nginx_gzip_conf
 if grep -qsF "Le_Webroot='${le_webroot}'" /root/.acme.sh/*/*.conf; then le_webroot_add; fi
 
 # the package upgrade restarts nginx: check the config first
-nginx -t > /dev/null 2>&1 || {
-    nginx -t
+nginx_config_ok || {
     echo_error "The nginx config is invalid, nginx was not reloaded and will not start again until it is fixed"
     exit 1
 }

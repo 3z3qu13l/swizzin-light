@@ -16,7 +16,7 @@ if [[ -z $log ]]; then export log="/root/logs/swizzin.log"; fi
 # this script file.
 ##############################################################################
 
-# Checks arguments and exports variables to add functionality to rest of packages
+# _process_apt_args <option|package>...: sets _apt_packages and the _apt_* options from the arguments
 _process_apt_args() {
     # idiomatic parameter and option handling in sh
     _unset_apt_args
@@ -49,7 +49,6 @@ _process_apt_args() {
         esac
         shift
     done
-    echo_log_only "New variables exported"
 }
 export -f _process_apt_args
 
@@ -136,40 +135,6 @@ _check_dpkg_lock() {
 }
 export -f _check_dpkg_lock
 
-# Check if install can run or not and kill top script if not
-_apt_check() {
-    if ! apt-get check >> "$log" 2>&1; then
-        echo_warn "Dumping apt log errors and warnings"
-        _get_last_apt_log | grep 'E:\|W:'
-        if [[ $_apt_ignore_errors != "true" ]]; then
-            echo_error "\`apt-get check\` failed, you may have broken packages. Aborting installation"
-            exit 1
-        else
-            echo_warn "\`apt-get check\` failed, you may have broken packages. Aborting installation"
-
-        fi
-    else
-        echo_log_only "Apt check returned succesfully"
-    fi
-}
-export -f _apt_check
-
-# Performs a simulation of an apt-get call and kills top script if it fails
-_apt_simulate() {
-    if ! apt-get --simulate "$@" >> "$log" 2>&1; then
-        _get_last_apt_log | grep 'E:'
-        if [[ $_apt_ignore_errors != "true" ]]; then
-            echo_error "The simulation check resulted in an error. Please consult the log."
-            exit 1
-        else
-            echo_warn "The simulation check resulted in an error."
-        fi
-    else
-        echo_log_only "Simulation completed succesfully"
-    fi
-}
-export -f _apt_simulate
-
 # INTERNAL ONLY apt update mechanism
 _apt_update() {
     # written once an update succeeded. Not the date of apt's own cache: apt-get check, just before, makes it anew
@@ -200,21 +165,6 @@ _apt_get() {
 }
 export -f _apt_get
 
-# _apt_get_packages <command> [<option>...]: _apt_get on all of $_apt_packages at once. When errors are ignored and this
-# fails, again on each one alone, so one that fails does not hold back the others. Returns the last failure
-_apt_get_packages() {
-    local package rc=0
-    _apt_get "$@" "${_apt_packages[@]}" && return 0
-    rc=$?
-    [[ $_apt_ignore_errors == "true" ]] && ((${#_apt_packages[@]} > 1)) || return "$rc"
-    rc=0
-    for package in "${_apt_packages[@]}"; do
-        _apt_get "$@" "$package" || rc=$?
-    done
-    return "$rc"
-}
-export -f _apt_get_packages
-
 ##############################################################################
 # EXTERNAL FUNCTIONS
 #
@@ -241,10 +191,9 @@ get_candidate_version() {
 export -f get_candidate_version
 
 # Performing apt update and checking if it succeeded
-# shellcheck disable=SC2120 # its arguments are optional
 apt_update() {
     _apt_logcheck_mark
-    _process_apt_args "$@"
+    _unset_apt_args
     _update_is_forced="true"
     _apt_update
     _update_is_forced=""
@@ -254,11 +203,9 @@ export -f apt_update
 # Performs an upgrade and checks if it succeeded
 apt_upgrade() {
     _apt_logcheck_mark
-    _process_apt_args "$@"
+    _unset_apt_args
     _check_dpkg_lock
-    _apt_check
     _apt_update
-    _apt_simulate upgrade
 
     upgradable=$(apt list --upgradable 2> /dev/null | grep -c upgradable)
     if [[ $upgradable -gt 0 ]]; then
@@ -294,10 +241,8 @@ apt_install() {
 
     #Do checks
     _check_dpkg_lock
-    _apt_check
     _apt_update
     flags=()
-    _apt_simulate install "${_apt_packages[@]}"
 
     action_msg="installation"
     #Prepare flags for install
@@ -314,7 +259,7 @@ apt_install() {
     # Run the install
     echo_progress_start "Performing $action_msg of ${#_apt_packages[@]} apt packages\n(${_apt_packages[*]})"
     local rc=0
-    _apt_get_packages install "${flags[@]}" || rc=$?
+    _apt_get install "${flags[@]}" "${_apt_packages[@]}" || rc=$?
 
     _apt_logcheck "$rc"
 
@@ -347,8 +292,6 @@ apt_remove() {
     _apt_logcheck_mark
     _process_apt_args "$@"
     _check_dpkg_lock
-    _apt_check
-    _apt_simulate remove "${_apt_packages[@]}"
 
     # Run the install
     echo_progress_start "Removing ${#_apt_packages[@]} packages\n(${_apt_packages[*]})"
@@ -360,11 +303,20 @@ apt_remove() {
     fi
 
     local rc=0
-    _apt_get_packages remove --allow-change-held-packages "${flags[@]}" || rc=$?
+    _apt_get remove --allow-change-held-packages "${flags[@]}" "${_apt_packages[@]}" || rc=$?
     _apt_logcheck "$rc"
     echo_progress_done "Apt remove complete"
 }
 export -f apt_remove
+
+# apt_remove_installed <package or pattern>...: removes those installed: apt stops on a package it does not know, and what
+# swizzin builds is in no repository
+function apt_remove_installed() {
+    local names
+    mapfile -t names < <(dpkg-query -W -f='${db:Status-Status} ${Package}\n' "$@" 2> /dev/null | awk '$1 == "installed" {print $2}')
+    ((${#names[@]} == 0)) || apt_remove "${names[@]}"
+}
+export -f apt_remove_installed
 
 # Prints, one per line, the packages apt would remove along with the ones named: those that depend on them.
 # Prints nothing when apt fails (lock, unknown package): the caller's apt_remove then stops on it. Usage: apt_dependants package...
@@ -374,7 +326,7 @@ apt_dependants() {
 export -f apt_dependants
 
 # apt_record_added <key> <package>...: before an install, records in swizdb <key> those of the packages the server does not
-# have yet, for apt_remove_added. Those a try that failed recorded stay on the list
+# have yet, for remove/nginx.sh. Those a try that failed recorded stay on the list
 function apt_record_added() {
     local key=$1 added package
     shift
@@ -389,10 +341,8 @@ export -f apt_record_added
 # Performs an autoremove
 apt_autoremove() {
     _apt_logcheck_mark
-    _process_apt_args "$@"
+    _unset_apt_args
     _check_dpkg_lock
-    _apt_check
-    _apt_simulate autoremove
     echo_progress_start "Cleaning up apt clutter"
     local rc=0
     _apt_get autoremove || rc=$?

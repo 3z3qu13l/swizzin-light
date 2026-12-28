@@ -27,7 +27,7 @@ function _local_guard_entries() (
             qbittorrent) echo "$(nginx_app_port "$app") $master guard" ;;
             filebrowserquantum) echo "$(nginx_app_port "$app") $master login" ;;
             *)
-                #shellcheck source=sources/functions/jellyfin
+                # shellcheck source=/dev/null # followed, its own subshells confuse shellcheck
                 . /etc/swizzin/sources/functions/jellyfin
                 for port in $(jellyfin_ports); do echo "$port jellyfin login"; done
                 ;;
@@ -85,11 +85,8 @@ function local_guard_update() {
         _local_guard_off
         return 0
     fi
-    # masked: its own unit, started, would load /etc/nftables.conf, which flushes every table. In a subshell, so an apt
-    # failure cannot end the caller
-    command -v nft > /dev/null || (apt_install_masked nftables -- nftables)
     nft=$(command -v nft) || {
-        echo_warn "nftables could not be installed: every local account can reach the apps' ports on 127.0.0.1, and take those nginx sends logins to"
+        echo_warn "nftables is missing (box update installs it): every local account can reach the apps' ports on 127.0.0.1, and take those nginx sends logins to"
         return 1
     }
     mkdir -p "${local_guard_file%/*}"

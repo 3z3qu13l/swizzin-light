@@ -15,11 +15,7 @@ if [[ -n $purge ]]; then
 else
     echo_info "qBittorrent's settings and list of torrents stay in ${conf} and ${torrents}: a new install uses the torrents again, with new settings"
 fi
-# swizzin's packages (libtorrent-rasterbar, qt6-swizzin, zlib-ng) are in no apt source: apt stops the script on a
-# name it does not know
-for pkg in qbittorrent-nox libtorrent-rasterbar qt6-swizzin zlib-ng; do
-    check_installed "$pkg" && apt_remove "$pkg"
-done
+apt_remove_installed qbittorrent-nox libtorrent-rasterbar qt6-swizzin zlib-ng
 libtorrent_remove_leftovers
 
 _download_listing_drop qbtindex torrents/qbittorrent

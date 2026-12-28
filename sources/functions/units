@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# units: the systemd unit of each app, and what swizdash's catalog knows of it, for box logs and box status, and the unit of
+# units: the systemd unit of each app, and what swizdash's catalog knows of it, for box logs, and the unit of
 # an app that runs as the master, written at its install and brought up to date by box update
 
 # app_unit <app>: prints the app's unit, nothing for an app without one (ffmpeg, ruTorrent). rTorrent and qBittorrent run as

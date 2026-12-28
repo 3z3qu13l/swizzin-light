@@ -6,14 +6,15 @@ if [[ ! -f /install/.rtorrent.lock ]]; then
     exit 1
 fi
 
+# before the nginx script, which writes ruTorrent's lock
+if [[ ! -f /install/.ffmpeg.lock ]]; then
+    bash /etc/swizzin/scripts/install/ffmpeg.sh || exit 1
+fi
+
 bash /etc/swizzin/scripts/nginx/rutorrent.sh || {
     echo_error "Something went wrong"
     exit 1
 }
 systemctl reload nginx
-
-if [[ ! -f /install/.ffmpeg.lock ]]; then
-    bash /etc/swizzin/scripts/install/ffmpeg.sh || exit 1
-fi
 
 echo_success "ruTorrent installed"

@@ -44,10 +44,12 @@ touch "$log"
 # Setting up /etc/swizzin
 #shellcheck disable=SC2120
 function _source_setup() {
-    echo -e "...\tInstalling git"                                   # The one true dependency
-    apt-get update -q >> "$log" 2>&1                                # Force update just in case sources were never pulled
-    apt-get install -o DPkg::Lock::Timeout=600 git -y -qq >> "$log" # DO NOT PUT MORE DEPENDENCIES HERE
-    echo -e "\tGit Installed"                                       # All dependencies go to scripts/update/10-dependencies.sh
+    if ! command -v git > /dev/null; then
+        echo -e "...\tInstalling git" # the other dependencies: scripts/update/10-dependencies.sh
+        apt-get update -q >> "$log" 2>&1
+        apt-get install -o DPkg::Lock::Timeout=600 git -y -qq >> "$log"
+        echo -e "\tGit Installed"
+    fi
 
     if [[ "$*" =~ '--local' ]]; then
         RelativeScriptPath=$(dirname "${BASH_SOURCE[0]}")
@@ -239,9 +241,6 @@ _os() {
 
 function _preparation() {
     echo_info "Preparing system"
-    # shellcheck disable=SC2119 # its arguments are optional, none needed here
-    apt_update # Do this because sometimes the system install is so fresh it's got a good stam but it is "empty"
-    # shellcheck disable=SC2119 # its arguments are optional, none needed here
     apt_upgrade
 
     if ! bash /etc/swizzin/scripts/update/10-dependencies.sh; then

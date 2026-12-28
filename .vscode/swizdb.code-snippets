@@ -22,13 +22,5 @@
             "swizdb clear"
         ],
         "body": "swizdb clear ${1:key}"
-    },
-    "Get path of swizzin db file": {
-        "scope": "shellscript",
-        "prefix": [
-            "pathswizdb",
-            "swizdb path"
-        ],
-        "body": "swizdb path \"${1:key}\""
     }
 }

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Small shared helpers: rm_if_exists, RAM checks, installed apps, nginx reload and compression, root-owned trees, build
+# Small shared helpers: installed apps, nginx reload and compression, root-owned trees, build
 # resources, wait for an HTTP answer, units (sandbox, restarts that are checked, removal), deletion as a user or as a folder's
 # owner, removal of an app, git locks, app docs links. Also reads the files below, so a script reads this one only
 
@@ -11,36 +11,6 @@
 . /etc/swizzin/sources/functions/firststart
 #shellcheck source=sources/functions/releases
 . /etc/swizzin/sources/functions/releases
-
-# rm_if_exists <path>...: removes each file, folder or link given that exists
-function rm_if_exists() {
-    local path
-    for path in "$@"; do
-        if [[ -e "$path" ]]; then
-            rm -rf "$path"
-        fi
-    done
-}
-
-# Checks if there is enough RAM and Swap in total
-# \
-# Parameters:
-# $1 = The amount of total space to require
-function check_ram() {
-    if [[ -z $1 ]]; then
-        echo_error "Must specify a value to compare"
-        return 1
-    fi
-    ramtotal=$(grep MemTotal /proc/meminfo | awk '{print $2}')
-    swaptotal=$(grep SwapTotal /proc/meminfo | awk '{print $2}')
-    total=$(((swaptotal + ramtotal) * 1024))
-    needs=$(echo "$1" | numfmt --from=iec)
-    if [[ $needs -gt $total ]]; then
-        false
-    else
-        true
-    fi
-}
 
 # Returns a list of installed apps
 _get_installed_apps() {
@@ -253,10 +223,10 @@ function unit_hide_keys() {
 }
 
 # remove_unit <unit>...: stops and disables each unit (a service, unless it has another type's suffix: app.timer; an
-# instance, app@user, goes with its template), clears its failed state, deletes its file and the drop-ins swizzin made,
-# those of a first start included, then reloads systemd once. The admin's own drop-ins stay
+# instance, app@user, goes with its template), clears its failed state, deletes its file, then
+# reloads systemd once. The admin's drop-ins stay
 function remove_unit() {
-    local unit file dir
+    local unit file
     # all of them first: an instance cannot be disabled once its template is gone
     for unit in "$@"; do
         # shellcheck disable=SC2154 # log is exported by globals.sh
@@ -267,13 +237,7 @@ function remove_unit() {
     for unit in "$@"; do
         file=$unit
         [[ $unit =~ \.(timer|socket|path|mount)$ ]] || file+=.service
-        for file in "$file" "${file/@*./@.}"; do
-            rm -f "/etc/systemd/system/$file" "/usr/local/lib/systemd/system/$file"
-            dir=/etc/systemd/system/$file.d
-            rm -f "$dir"/{,10-}swizzin-*.conf
-            rmdir "$dir" 2> /dev/null
-        done
-        firststart_drop "$unit"
+        rm -f "/etc/systemd/system/$file" "/etc/systemd/system/${file/@*./@.}"
         swizdb clear "release-swap/$unit" > /dev/null 2>&1
     done
     systemctl daemon-reload
@@ -318,9 +282,8 @@ function unit_stays_up() {
     [[ -z $(units_stay_up "$1") ]]
 }
 
-# while_stopped <unit> <command...>: stops the unit if it runs, runs the command, then starts the unit again, its
-# unit file read again: the command edits the config of an app that writes it when it stops, or its unit. Returns the
-# command's status
+# while_stopped <unit> <command...>: stops the unit if it runs, runs the command, then starts the unit again: the
+# command edits the config of an app that writes it when it stops. Returns the command's status
 function while_stopped() {
     local unit=$1 state ret
     shift
@@ -330,7 +293,6 @@ function while_stopped() {
     fi
     "$@"
     ret=$?
-    systemctl daemon-reload
     if [[ $state =~ ^(active|activating)$ ]]; then
         systemctl -q start "$unit"
     fi

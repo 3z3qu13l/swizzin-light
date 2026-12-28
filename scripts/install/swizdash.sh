@@ -11,9 +11,6 @@
 #shellcheck source=sources/functions/nginx
 . /etc/swizzin/sources/functions/nginx
 
-# iproute2: ss, which the helper uses to check who listens on a port
-apt_install jq curl sudo vnstat iproute2
-
 if ! id swizdash > /dev/null 2>&1; then
     useradd --system --home-dir /var/lib/swizdash --no-create-home --shell /usr/sbin/nologin swizdash
 fi
@@ -35,7 +32,8 @@ swizdash_download
 
 echo_progress_start "Configuring swizdash"
 swizdash_token
-swizdash_systemd
+systemctl enable -q swizdash.socket swizdash >> "$log" 2>&1
+systemctl restart swizdash.socket
 echo_progress_done
 
 nginx_app_setup swizdash swizdash

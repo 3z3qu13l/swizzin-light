@@ -40,7 +40,7 @@ The rules every script follows (privileges, races, upgrades, protections) are in
 `sources/globals.sh` gives every script `color_echo`, `os`, `apt`, `ask`, `users`, `swizdb` and `swizpy`. A script reads the others itself; `utils` also reads `ports`, `tmp`, `firststart` and `releases`. Each function has its arguments and its effect in the comment above it. The ones to know:
 
 - `apt`: `apt_install`, `apt_remove`, `apt_update`, never raw `apt-get`: they wait for apt's lock and end the script on a failure. `apt_repo_add` for a third-party repository.
-- `users`: `_as_user`, `_rewrite_file`, `_write_user_file`, `_keep_user_conf` for anything root reads or writes in the home; `_as_builder` for a command that runs the code of others.
+- `users`: `_as_user`, `_rewrite_file`, `_write_user_file`, `_keep_user_conf` for anything root reads or writes in the home.
 - `utils`: `wait_http`, `unit_sandbox`, `unit_hide_keys`, `while_stopped`, `restart_checked`, `remove_unit`, `remove_app`, `build_prepare`, `root_own_tree`. `units`: `app_unit`; `unit_text` and `unit_write` for a unit that runs as the user, printed by the app's `<app>_unit`, which `box update` compares with the installed one (`unit_update`).
 - `releases`: `release_fetch` for every download, which checks it (a sha256, the sums file of its release, or `digest`); `release_swap`.
 - `nginx`: `nginx_app_conf`, `nginx_edit_confs`, `nginx_login_limit`; `include snippets/proxy-app.conf` in a location that proxies to an app.
@@ -68,7 +68,6 @@ Root builds or runs these, so a new release reaches a server only once it is cha
 - qBittorrent (`sources/functions/qbittorrent`): `qbittorrent_version` and its sha256 (`https://github.com/qbittorrent/qBittorrent/archive/release-X.Y.Z.tar.gz`). For a new series, read `qt_minimum_version`, `stdcver` and the oldest libtorrent in its build requirements, and what moved in `qBittorrent.conf` or in its login answers (`scripts/tests/qbittorrent.sh`).
 - libtorrent-rasterbar and Boost (`sources/functions/libtorrent`): `libtorrent_tag` and `libtorrent_commit` per branch, `BOOST_VERSION` and `boost_sha256`. The keys of the tables stay quoted: shfmt rewrites an unquoted `[a-b]`.
 - qt6-swizzin and zlib-ng (`sources/functions/qbittorrent`): for Debian 12 only.
-- fpm (`sources/functions/fpm`): `fpm_version` with `fpm_gems`, the exact gems `gem install --install-dir /tmp/fpmtest --no-document fpm -v X.Y.Z` puts in `/tmp/fpmtest/gems`.
 - acme.sh (`sources/functions/letsencrypt`), the fancyindex theme (`sources/functions/fancyindex`), swizdash (`sources/functions/swizdash`): their version and sha256.
 - ruTorrent's third-party plugins (`sources/functions/rutorrent`): a commit each.
 

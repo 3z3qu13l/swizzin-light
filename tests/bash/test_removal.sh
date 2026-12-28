@@ -17,7 +17,7 @@ there() {
 setup() {
     rm -rf /opt/app* "$systemd"/app* /home/user1/.config/app /etc/nginx/apps/app.conf /root/systemctl
     mkdir -p /opt/app/config /opt/app/bin /opt/app.old "$systemd/app.service.d"
-    touch /opt/app/program /etc/nginx/apps/app.conf "$systemd/app.service" "$systemd"/app.service.d/{override,10-swizzin-keys,swizzin-nnp}.conf
+    touch /opt/app/program /etc/nginx/apps/app.conf "$systemd/app.service" "$systemd"/app.service.d/override.conf
     _as_user user1 mkdir -p /home/user1/.config/app
     _as_user user1 touch /home/user1/.config/app/db
     touch /install/.app.lock
@@ -55,10 +55,8 @@ check "its port forgotten with its data" "" "$(there /etc/nginx/sites-enabled/ap
 # an instance goes with its template
 rm -rf "$systemd"/app*
 touch "$systemd/app@.service"
-mkdir -p "$systemd/app@user1.service.d"
-touch "$systemd/app@user1.service.d/swizzin-port.conf"
 remove_unit app@user1
-check "the template and the instance's drop-in gone" "" "$(there "$systemd/app@.service" "$systemd/app@user1.service.d")"
+check "the template gone" "" "$(there "$systemd/app@.service")"
 
 remove_units=(app-setup.timer app)
 touch "$systemd"/app{,-setup}.service "$systemd/app-setup.timer"

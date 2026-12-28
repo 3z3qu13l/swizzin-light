@@ -4,43 +4,22 @@
 #
 # Licensed under GNU General Public License v3.0 GPL-3 (in short)
 #
-########
-######## Variables Start
-########
-#
-# Source the global functions we require for this script.
 #shellcheck source=sources/functions/utils
 . /etc/swizzin/sources/functions/utils
-#shellcheck source=sources/functions/ssl
-. /etc/swizzin/sources/functions/ssl
 #shellcheck source=sources/functions/nginx
 . /etc/swizzin/sources/functions/nginx
 #shellcheck source=sources/functions/jellyfin
 . /etc/swizzin/sources/functions/jellyfin
-#
-# Get our some useful information from functions in the sourced utils script
-username="$(_get_master_username)"
 
-#
-########
-######## Variables End
-########
-#
-########
-######## Application script starts.
-########
-#
-# Generate the ssl certificates using the sourced function.
-create_self_ssl "${username}"
-#
 # Create the required directories for this application.
 mkdir -p /etc/jellyfin
 chmod 755 /etc/jellyfin
 # jellyfin once it was installed: what goes there is written as it, as root would follow a link planted there
 owner=$(stat -c %U /etc/jellyfin)
 #
-# Its own copy of the certificate, in the format .NET reads: Jellyfin gets nothing of the home
-_as_user "${username}" openssl pkcs12 -export -inkey "/home/${username}/.ssl/${username}-self-signed.key" -in "/home/${username}/.ssl/${username}-self-signed.crt" -passout pass: 2>> "$log" |
+# A self-signed certificate of its own, in the format .NET reads
+openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj /CN=jellyfin -keyout /dev/stdout -out /dev/stdout 2>> "$log" |
+    openssl pkcs12 -export -passout pass: 2>> "$log" |
     _write_user_file "$owner" "$jellyfin_pfx"
 if ! _as_user "$owner" test -s "$jellyfin_pfx"; then
     echo_error "Could not write Jellyfin's certificate, ${jellyfin_pfx} (see $log)"
@@ -87,24 +66,16 @@ apt_repo_add jellyfin Jellyfin "https://repo.jellyfin.org/debian/jellyfin_team.g
 # install jellyfin (it pulls its own jellyfin-ffmpeg) using apt functions.
 # before its first start: an admin found later, unless swizdb already says so, comes from an earlier install
 jellyfin_kept || swizdb set jellyfin/new yes
-# the package starts it: its wizard answers no other machine or local account until the master is its admin
+# its wizard answers no other machine or local account until the master is its admin
 firststart_offline jellyfin 8096 8920
-apt_install jellyfin
+# not started by the package: it could not read its certificate, root's until the package made the jellyfin account
+apt_install_masked jellyfin -- jellyfin
 
 chown -h jellyfin:jellyfin "$jellyfin_xml" "$jellyfin_pfx"
 chown jellyfin:adm /etc/jellyfin
-#
-# Restarted to read its certificate, root's until the package made the jellyfin account. Enabled
-# too: after a box remove that kept the library, the package would leave it disabled
-systemctl -q enable "jellyfin.service"
-# the package started it: a Jellyfin still on its first start ignores the stop, and systemd kills it 15 s later. Its
-# startup server answers HTTP like the real one, so wait for the "Startup complete" line of this run
-if systemctl -q is-active jellyfin; then
-    jellyfin_run=$(systemctl show -p InvocationID --value jellyfin)
-    timeout 180 bash -c "until journalctl -q _SYSTEMD_INVOCATION_ID=$jellyfin_run | grep -q 'Startup complete'; do sleep 1; done" ||
-        echo "Jellyfin logged no Startup complete within 180 seconds" >> "$log"
-fi
-systemctl -q restart "jellyfin.service"
+systemctl enable -q jellyfin >> "$log" 2>&1
+# not start: left running by an install that did not finish, it would keep its former settings
+systemctl restart jellyfin
 jellyfin_finish_wizard || install_no_login jellyfin Jellyfin
 # after the wizard: /jellyfin has no site password. Before the drop-in goes: Jellyfin stays closed to the network when its
 # address cannot be set. Stopped first, once: a restart right after a start waits for its stop timeout, then kills it

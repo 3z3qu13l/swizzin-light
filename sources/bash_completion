@@ -2,20 +2,13 @@
 #
 # ln -s /etc/swizzin/sources/bash_completion /etc/bash_completion.d/box (scripts/update/bash_completion.sh)
 #
-# _box_installed <folder>...: the apps with a lock in /install and a script in one of these folders of scripts/, which
-# leaves out the locks of apps box no longer has
+# _box_installed: the apps with a lock in /install
 _box_installed() {
-    local lock app dir
+    local lock
     for lock in /install/.*.lock; do
         [[ -f $lock ]] || continue
-        app=${lock#/install/.}
-        app=${app%.lock}
-        for dir in "$@"; do
-            if [[ -f /etc/swizzin/scripts/$dir/$app.sh ]]; then
-                echo "$app"
-                break
-            fi
-        done
+        lock=${lock#/install/.}
+        echo "${lock%.lock}"
     done
 }
 
@@ -48,8 +41,7 @@ _command_complete() {
                     mapfile -t COMPREPLY < <(compgen -W "$(_box_scripts install)" -- "${cur}")
                     ;;
                 remove)
-                    # what box remove can remove: a lock and its remove script
-                    mapfile -t COMPREPLY < <(compgen -W "$(_box_installed remove)" -- "${cur}")
+                    mapfile -t COMPREPLY < <(compgen -W "$(_box_installed)" -- "${cur}")
                     ;;
                 upgrade)
                     mapfile -t COMPREPLY < <(compgen -W "--all --dev $(_box_scripts upgrade)" -- "${cur}")
@@ -58,13 +50,11 @@ _command_complete() {
                     mapfile -t COMPREPLY < <(compgen -W "--dev" -- "${cur}")
                     ;;
                 test)
-                    # the installed apps with a test, or an install script (box test then says the app has no test)
-                    mapfile -t COMPREPLY < <(compgen -W "$(_box_installed tests install)" -- "${cur}")
+                    mapfile -t COMPREPLY < <(compgen -W "$(_box_installed)" -- "${cur}")
                     ;;
                 logs)
-                    # an installed app, as for test
                     if ((COMP_CWORD == 2)); then
-                        mapfile -t COMPREPLY < <(compgen -W "$(_box_installed tests install)" -- "${cur}")
+                        mapfile -t COMPREPLY < <(compgen -W "$(_box_installed)" -- "${cur}")
                     else
                         mapfile -t COMPREPLY < <(compgen -W "-f -n" -- "${cur}")
                     fi
@@ -80,5 +70,4 @@ _command_complete() {
             ;;
     esac
 }
-# complete -o nosort -F _command_complete box
 complete -F _command_complete box

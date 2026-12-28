@@ -73,8 +73,6 @@ function _makedirs() {
     rtorrent_socket_acl "$user"
 }
 
-export DEBIAN_FRONTEND=noninteractive
-
 #shellcheck source=sources/functions/rtorrent
 . /etc/swizzin/sources/functions/rtorrent
 #shellcheck source=sources/functions/units
