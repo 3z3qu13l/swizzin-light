@@ -11,8 +11,8 @@
 . /etc/swizzin/sources/functions/utils
 #shellcheck source=sources/functions/nginx
 . /etc/swizzin/sources/functions/nginx
-#shellcheck source=sources/functions/fpm
-. /etc/swizzin/sources/functions/fpm
+#shellcheck source=sources/functions/build
+. /etc/swizzin/sources/functions/build
 #shellcheck source=sources/functions/units
 . /etc/swizzin/sources/functions/units
 

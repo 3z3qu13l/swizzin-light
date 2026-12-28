@@ -45,19 +45,7 @@ apt_install "${APT[@]}"
 mkdir -p /srv
 #shellcheck source=sources/functions/php
 . /etc/swizzin/sources/functions/php
-cd /etc/php || exit 1
-phpv=$(find . -mindepth 1 -maxdepth 1 -type d -printf '%f\n')
-echo_progress_start "Making adjustments to PHP"
-for version in $phpv; do
-    php_fpm_settings "$version"
-    [[ -f /etc/php/$version/mods-available/opcache.ini ]] && phpenmod -v "$version" opcache
-done
-echo_progress_done "PHP config modified"
-
-if [[ ! -f /etc/nginx/modules-enabled/50-mod-http-fancyindex.conf ]]; then
-    mkdir -p /etc/nginx/modules-enabled/
-    ln -s /usr/share/nginx/modules-available/mod-http-fancyindex.conf /etc/nginx/modules-enabled/50-mod-http-fancyindex.conf
-fi
+php_settings
 
 rm -rf /etc/nginx/sites-enabled/default
 

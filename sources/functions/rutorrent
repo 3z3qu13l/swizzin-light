@@ -15,6 +15,11 @@ rutorrent_geoip_unit=/etc/systemd/system/swizzin-rutorrent-geoip
 # rutorrent_install: clones the latest ruTorrent release with its plugins and themes, and puts back the settings box remove
 # kept. Exits when it cannot
 function rutorrent_install() {
+    # for the file manager's archives (scripts/update/10-dependencies.sh)
+    if ! check_installed rar && [[ -z $(get_candidate_version rar) ]]; then
+        echo_error "ruTorrent needs rar, from Debian's non-free component, which apt does not have: add non-free after main in /etc/apt, then run box install rutorrent again"
+        exit 1
+    fi
     # php-sqlite3: the geoip plugin keeps the comments users write on peers in an SQLite file
     apt_install sox p7zip-full zip unzip php-bcmath php-sqlite3
 
@@ -537,11 +542,8 @@ function rutorrent_setup() {
 function rutorrent_teardown() {
     local unit
     unit=swizzin-rutorrent@$(_get_master_username)
-    systemctl disable -q --now "${unit}.socket" >> "$log" 2>&1
-    systemctl stop -q "${unit}.service" >> "$log" 2>&1
-    systemctl reset-failed "${unit}.service" "${unit}.socket" 2> /dev/null
-    rm -f "$rutorrent_unit".{socket,service} "$rutorrent_php_conf" "$rutorrent_logrotate"
-    systemctl daemon-reload
+    remove_unit "${unit}.socket" "$unit"
+    rm -f "$rutorrent_php_conf" "$rutorrent_logrotate"
     _download_listing_drop rindex torrents/rtorrent
     nginx_app_remove rutorrent "$rutorrent_nginx_conf"{,.bak} "$rutorrent_maps"
     rutorrent_geoip_remove
@@ -681,10 +683,8 @@ function rutorrent_geoip_wanted() {
 
 # Undoes rutorrent_geoip_setup: box remove rutorrent, and box rtx when the geoip plugin is removed
 function rutorrent_geoip_remove() {
-    systemctl disable -q --now swizzin-rutorrent-geoip.timer 2> /dev/null
-    systemctl stop swizzin-rutorrent-geoip.service 2> /dev/null
-    rm -f "$rutorrent_geoip_unit".{service,timer} "$RUTORRENT_GEOIP_BIN"
-    systemctl daemon-reload
+    remove_unit "${rutorrent_geoip_unit##*/}.timer" "${rutorrent_geoip_unit##*/}"
+    rm -f "$RUTORRENT_GEOIP_BIN"
     rm -rf /var/lib/swizzin-geoip /srv/rutorrent/plugins/geoip-dbip
 }
 

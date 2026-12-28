@@ -29,7 +29,9 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 - `box remove qbittorrent` deletes the list of torrents when asked to.
 - An upgrade put back also gets its own swizdash units, and never loses a file whose copy is gone. It deletes only swizzin's copies of the data, now named `<file>.swizzin-<version>.bak`.
 - Kept settings that cannot be read whole are copied aside, never written in part.
-- A third-party apt repository is tried before it is put in place, and the package lists are read once.
+- A third-party apt repository is tried before it is put in place, and its packages alone are read.
+- `box status` shows the version of every app, and a newer one of FileBrowser Quantum and ruTorrent.
+- ruTorrent is not marked installed when ffmpeg could not be, and non-free is enabled on any Debian mirror.
 - `box upgrade nginx` fails when an app's config is refused, and rewrites the download listings in place, and `box update` repairs an empty ruTorrent conf.
 - ruTorrent's country database is downloaded as the user, once a week, not as root every day.
 - The sudo path of `box` is in `/etc/sudoers.d/swizzin-path`, no longer `secure_path`.
@@ -39,4 +41,5 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 - The other 60 apps, with `box adduser`, `box deluser`, the disk quotas (`setdisk`) and one instance per user.
 - Ubuntu and arm64.
 - ruTorrent's public share links (`filemanager-share`): share with FileBrowser Quantum.
+- fpm and its Ruby gems: `dpkg-deb` packages the builds.
 - The steps that repaired servers set up by older versions.

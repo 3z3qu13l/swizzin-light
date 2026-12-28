@@ -30,8 +30,6 @@ function firststart_guard() {
     rules=/var/lib/swizzin/${table}.nft
     dropin=/etc/systemd/system/${unit}.service.d/swizzin-firststart-guard.conf
     ports=$(IFS=, && echo "$*")
-    # masked: its own unit, started, would load /etc/nftables.conf, which flushes every table
-    command -v nft > /dev/null || (apt_install_masked nftables -- nftables)
     nft=$(command -v nft)
     mkdir -p "${rules%/*}" "${dropin%/*}"
     # what is allowed is accepted, then the rest refused: see local_guard_update

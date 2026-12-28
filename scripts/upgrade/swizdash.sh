@@ -17,12 +17,11 @@ if [[ -z $SWIZDASH_ARCHIVE && $(release_installed_version "$swizdash_dir") == "$
     exit 0
 fi
 
-swizdash_download
 swizdash_token
+swizdash_download
 # nginx only once the new release answered: a release put back keeps the config written for it
 if ! _swizdash_nginx; then
     echo_error "swizdash's nginx config could not be written: run box upgrade swizdash again once nginx -t passes"
     exit 1
 fi
-swizdash_systemd
 echo_success "swizdash upgraded"

@@ -32,8 +32,10 @@ download_theme() {
     rm -rf "$tmp"
 }
 
-# cat_config: writes the fancyindex snippet the download locations include
+# cat_config: writes the fancyindex snippet the download locations include, and turns its module on
 cat_config() {
+    mkdir -p /etc/nginx/modules-enabled
+    ln -sf /usr/share/nginx/modules-available/mod-http-fancyindex.conf /etc/nginx/modules-enabled/50-mod-http-fancyindex.conf
     cat > /etc/nginx/snippets/fancyindex.conf << FIC
     fancyindex on;
     fancyindex_localtime on;

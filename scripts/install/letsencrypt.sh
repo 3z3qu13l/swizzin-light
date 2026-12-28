@@ -218,9 +218,7 @@ le_cert_ready "$hostname" || {
 if [[ $main == yes ]]; then
     trap - EXIT
     rm -f "$defaultconf_backup"
-    sed -i "s/ssl_certificate .*/ssl_certificate \/etc\/nginx\/ssl\/${hostname}\/fullchain.pem;/g" /etc/nginx/sites-enabled/default
-    sed -i "s/ssl_certificate_key .*/ssl_certificate_key \/etc\/nginx\/ssl\/${hostname}\/key.pem;/g" /etc/nginx/sites-enabled/default
-    nginx_hsts_default
+    le_site_cert "$hostname"
     # swizdash, on its own HTTPS port, copies the main site's certificate when its server block is written
     if [[ -f /install/.swizdash.lock ]]; then
         bash /etc/swizzin/scripts/nginx/swizdash.sh || echo_warn "The nginx config of swizdash was not written again (above)"

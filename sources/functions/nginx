@@ -406,7 +406,7 @@ function _nginx_app_conf_write() {
 }
 
 # nginx_rewrite_stopped <unit> <owner> <file> <warning> <filter...>: when the filter would change the file, the app's
-# config or unit (nginx_filter_changes), rewrites it as the owner (_rewrite_file) while the unit is stopped
+# config (nginx_filter_changes), rewrites it as the owner (_rewrite_file) while the unit is stopped
 # (while_stopped). Fails, with <warning>, when the rewrite does
 function nginx_rewrite_stopped() {
     local unit=$1 owner=$2 file=$3 warning=$4

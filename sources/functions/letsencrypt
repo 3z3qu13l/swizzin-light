@@ -55,6 +55,13 @@ function le_cert_ready() {
     [[ -s /etc/nginx/ssl/$1/fullchain.pem && -s /etc/nginx/ssl/$1/key.pem ]]
 }
 
+# le_site_cert <host>: has the main site use that certificate, with its HSTS line
+function le_site_cert() {
+    local dir=/etc/nginx/ssl/$1
+    sed -i -e "s#ssl_certificate .*#ssl_certificate ${dir}/fullchain.pem;#" -e "s#ssl_certificate_key .*#ssl_certificate_key ${dir}/key.pem;#" \
+        /etc/nginx/sites-enabled/default && nginx_hsts_default
+}
+
 # le_cf_api <method> <path> [<JSON body>]: calls the Cloudflare v4 API with the API token in CF_Token, else the
 # global API key in CF_Key and CF_Email (the variables acme.sh reads), and prints its answer
 function le_cf_api() {

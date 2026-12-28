@@ -251,7 +251,6 @@ function _clr() {
         #shellcheck source=sources/functions/localguard
         . /etc/swizzin/sources/functions/localguard
         local_guard_update
-        # shellcheck disable=SC2119 # its arguments are optional, none needed here
         apt_autoremove
     fi
     ((rc)) && return "$rc"
@@ -347,8 +346,8 @@ function _upgrade() {
             echo_error "--all cannot be combined with package names or other options"
             exit 1
         fi
-        _upgrade_all
-        return
+        mapfile -t packages < <(_upgradable)
+        ((${#packages[@]})) || echo_info "Nothing to upgrade"
     fi
     local failed=()
     for app in "${packages[@]}"; do
@@ -359,6 +358,7 @@ function _upgrade() {
             echo_error "$app is not installed"
             failed+=("$app")
         else
+            echo_info "Upgrading $app"
             bash /usr/local/bin/swizzin/upgrade/"$app".sh || failed+=("$app")
         fi
     done
@@ -368,32 +368,18 @@ function _upgrade() {
     fi
 }
 
-function _upgrade_all() {
-    # these take long builds, or reset the nginx config
-    local skipped=(nginx qbittorrent rtorrent)
-    local apps=() failed=() app script
-    for script in /usr/local/bin/swizzin/upgrade/*.sh; do
-        app=$(basename "$script" .sh)
+# _upgradable: prints the installed apps box upgrade --all upgrades, and says on stderr which ones it leaves
+function _upgradable() {
+    local app
+    for app in $(_app_scripts upgrade); do
         [[ -f /install/.$app.lock ]] || continue
-        if [[ " ${skipped[*]} " == *" $app "* ]]; then
-            echo_info "Skipping $app, upgrade it on its own with: box upgrade $app"
-            continue
+        # these take long builds, or reset the nginx config
+        if [[ $app =~ ^(nginx|qbittorrent|rtorrent)$ ]]; then
+            echo_info "Skipping $app, upgrade it on its own with: box upgrade $app" >&2
+        else
+            echo "$app"
         fi
-        apps+=("$app")
     done
-    if [[ ${#apps[@]} -eq 0 ]]; then
-        echo_info "Nothing to upgrade"
-        return
-    fi
-    for app in "${apps[@]}"; do
-        echo_info "Upgrading $app"
-        bash /usr/local/bin/swizzin/upgrade/"$app".sh || failed+=("$app")
-    done
-    if [[ ${#failed[@]} -gt 0 ]]; then
-        echo_error "Upgrade failed for: ${failed[*]}"
-        exit 1
-    fi
-    echo_success "Ran upgrades for: ${apps[*]}"
 }
 
 # _help_item <command> <text> [<line below>...]: prints a command of box help and what it does, wrapped beside its name
@@ -588,27 +574,30 @@ function _logs() {
     journalctl -u "$unit" -n "$lines" --no-pager "${follow[@]}"
 }
 
-# _status_version <app> <catalog row>: sets version to the app's installed version, with " -> <newer>" when apt or the
-# GitHub release cache (6 hours, checked again when refresh is set) knows a newer one; empty when the catalog cannot
-# tell without running the app. Clears refresh when GitHub does not answer. Reads the caller's policy: "<installed>
-# <candidate>" of each package apt updates (_status_policy)
+# _status_package <app>: prints the package whose version dpkg tells, nothing for the apps that are no package
+function _status_package() {
+    case $1 in
+        nginx | vsftpd | ffmpeg | rtorrent) echo "$1" ;;
+        jellyfin) echo jellyfin-server ;;
+        qbittorrent) echo qbittorrent-nox ;;
+        *) ;;
+    esac
+}
+
+# _status_version <app>: sets version to the app's installed version, with " -> <newer>" when apt or the GitHub release cache (6
+# hours, checked again when refresh is set) knows a newer one. Clears refresh when GitHub does not answer. Reads the caller's
+# policy: "<installed> <candidate>" of each package (_status_policy)
 function _status_version() {
-    local app=$1 dpkg file json key github apt pkg installed="" latest="" cached
-    IFS=$'\037' read -r dpkg file json key github apt <<< "$2"
-    version=""
-    pkg=$(_status_apt_package "$2")
-    if [[ -n $pkg ]]; then
-        read -r installed latest <<< "${policy[$pkg]//(none)/-}"
-        [[ $installed != - ]] || installed=""
-        [[ $latest != - ]] || latest=""
-    elif [[ -n $dpkg ]]; then
-        installed=$(dpkg-query -W -f='${Version}' -- "$dpkg" 2> /dev/null)
-    elif [[ -n $file ]]; then
-        installed=$(_read_owned "$file" | head -n 1)
-    elif [[ -n $json ]]; then
-        # shellcheck disable=SC2016 # the $ are jq's
-        installed=$(_read_owned "$json" | jq -r --arg k "$key" '.[$k] // empty' 2> /dev/null)
-    fi
+    local app=$1 github="" installed="" latest="" cached package
+    case $app in
+        filebrowserquantum) github=gtsteffaniak/filebrowser installed=$(release_installed_version /opt/filebrowserquantum) ;;
+        rutorrent) github=Novik/ruTorrent installed=$(git -C /srv/rutorrent describe --tags --abbrev=0 2> /dev/null) ;;
+        swizdash) installed=$(release_installed_version /opt/swizdash) ;;
+        *)
+            package=$(_status_package "$app")
+            [[ -z $package ]] || read -r installed latest <<< "${policy[$package]//(none)/-}"
+            ;;
+    esac
     if [[ -n $github ]]; then
         if [[ -n $refresh ]]; then
             if latest=$(github_latest_version "$github"); then
@@ -624,22 +613,14 @@ function _status_version() {
             latest=${cached#* }
         fi
     fi
-    # read from a file an app's account can write
     installed=${installed//[[:space:][:cntrl:]]/}
-    installed=${installed#[vV]}
-    latest=${latest#[vV]}
+    # -: apt has no such version
+    installed=${installed#[vV-]}
+    latest=${latest#[vV-]}
     version=${installed:0:30}
     if [[ -n $installed && -n $latest ]] && dpkg --compare-versions "$latest" gt "$installed" 2> /dev/null; then
         version+=" -> ${latest:0:30}"
     fi
-}
-
-# _status_apt_package <catalog row>: prints the package whose version apt tells and updates, nothing for the other apps
-function _status_apt_package() {
-    local dpkg github apt
-    IFS=$'\037' read -r dpkg _ _ _ github apt <<< "$1"
-    [[ -n $apt || -n $github ]] || apt=$dpkg
-    echo "$apt"
 }
 
 # _status_units <units>...: prints a line for each of these units (several a word), separated by \x1f as catalog_rows: its
@@ -674,7 +655,7 @@ function _status_policy() {
 function _status() {
     local refresh="" problems=() apps=() failed app unit state restarts since pid ts
     local web port version test result at line target pct head behind fetched header listening packages=()
-    local -A catalog reported units shown policy
+    local -A reported units shown policy
     case "$2${3:+ $3}" in
         "") ;;
         --refresh) refresh=true ;;
@@ -709,18 +690,13 @@ function _status() {
     [[ -f /run/reboot-required ]] && header+=", reboot required"
     echo_info "$header"
 
-    while IFS=$'\037' read -r app line; do
-        catalog[$app]=$line
-    done < <(catalog_rows '[.version.dpkg, .version.file, .version.json, .version.key, .latest.github, .latest.apt]')
     listening=$(timeout 10 ss -Hltnp 2> /dev/null)
     printf '%s%-20s %-12s %8s  %-11s  %-20s %-26s %s%s\n' "$bold" APP STATE RESTARTS SINCE WEB VERSION "LAST TEST" "$normal"
     # systemd and apt are asked once for all the apps: a call for each took most of the time
     for app in $(_get_installed_apps); do
-        # as box test: not the locks of apps box no longer has
-        [[ -f /etc/swizzin/scripts/tests/$app.sh ]] || continue
         apps+=("$app")
         units[$app]=$(app_unit "$app")
-        line=$(_status_apt_package "${catalog[$app]}")
+        line=$(_status_package "$app")
         [[ -z $line ]] || packages+=("$line")
     done
     while IFS=$'\037' read -r unit line; do
@@ -761,7 +737,7 @@ function _status() {
             port=$(awk -v p=",pid=$pid,fd=[0-9]+[)]" '$0 ~ p {n = split($4, a, ":"); print a[n]; exit}' <<< "$listening")
             web=${port:+:$port}
         fi
-        _status_version "$app" "${catalog[$app]}"
+        _status_version "$app"
         # written by box test
         if read -r result at 2> /dev/null < "$dbdir/box-test/$app" && [[ $at =~ ^[0-9]+$ ]]; then
             test="$result $(date -d "@$at" +%m-%d)"
@@ -805,12 +781,7 @@ _run_tests() {
     else
         #shellcheck source=sources/functions/utils
         . /etc/swizzin/sources/functions/utils
-        local item
-        list=()
-        # left out: the locks of apps box no longer has
-        while read -r item; do
-            [[ -f /etc/swizzin/scripts/tests/$item.sh ]] && list+=("$item")
-        done < <(_get_installed_apps)
+        mapfile -t list < <(_get_installed_apps)
         if ((${#list[@]} == 0)); then
             echo_warn "No package is installed: nothing was tested"
             return 1
@@ -819,7 +790,6 @@ _run_tests() {
     fi
 
     export bell=false
-    oldlog="$log"
     log="/root/logs/tests-$(date +%Y.%m.%d-%H:%M:%S).txt"
     export log
     touch "$log"
@@ -843,9 +813,6 @@ _run_tests() {
     else
         echo_success "All tests completed succesfully.\nTest log can be found in $log"
     fi
-    log="$oldlog"
-    export log
-
 }
 
 # box update leaves HEAD detached on origin/master: only another commit (a test branch, local commits) is worth a word

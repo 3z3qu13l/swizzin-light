@@ -9,8 +9,6 @@
 [[ -n $SWIZZIN_BOX_LOCK ]] || exec bash /etc/swizzin/scripts/box uninstall
 #shellcheck source=sources/functions/utils
 . /etc/swizzin/sources/functions/utils
-#shellcheck source=sources/functions/letsencrypt
-. /etc/swizzin/sources/functions/letsencrypt
 
 # the removals ask whether to delete each app's data
 if _no_terminal; then
@@ -19,10 +17,7 @@ if _no_terminal; then
 fi
 # read before the password files go
 master=$(_get_master_username)
-packages=$(sed -n 's/^dependencies=(\(.*\))$/\1/p' /etc/swizzin/scripts/update/10-dependencies.sh)
-
-# the tool the builds package with (sources/functions/fpm)
-if [[ -d /opt/fpm ]]; then packages+=" ruby ruby-dev libffi-dev"; fi
+packages=$(sed -n 's/^dependencies=(\(.*\))$/\1/p' /etc/swizzin/scripts/update/10-dependencies.sh)" nftables"
 
 echo_warn "This removes every app swizzin installed and their settings (most removals ask before deleting the app's data),
 then swizzin itself: /etc/swizzin, the box command, /install, /root/logs, the web passwords (/etc/htpasswd) and the
@@ -36,19 +31,13 @@ ask "Remove swizzin and all its apps?" N || exit 1
 
 # ruTorrent before rTorrent, whose removal asks before taking it along; nginx last
 mapfile -t apps < <(_get_installed_apps | grep -vx nginx | sort -r)
-if ((${#apps[@]})); then
-    bash /etc/swizzin/scripts/box remove "${apps[@]}"
-fi
-if [[ -f /install/.nginx.lock ]]; then
-    bash /etc/swizzin/scripts/box remove nginx
-fi
+[[ ! -f /install/.nginx.lock ]] || apps+=(nginx)
+((${#apps[@]} == 0)) || bash /etc/swizzin/scripts/box remove "${apps[@]}"
 left=$(_get_installed_apps)
 if [[ -n $left ]]; then
     echo_error "Still installed: ${left//$'\n'/ }. Remove them (box remove <app>, or by hand where box cannot), then run box uninstall again"
     exit 1
 fi
-
-le_uninstall
 
 echo_progress_start "Taking swizzin's settings off ${master}'s home"
 _www_acl_drop_all "$master" >> "$log" 2>&1
@@ -67,8 +56,6 @@ rm -f /etc/logrotate.d/swizzin
 #shellcheck source=sources/functions/fail2ban
 . /etc/swizzin/sources/functions/fail2ban
 f2b_jail_remove "$f2b_sshd_jail" "$f2b_net6_filter" "$f2b_net6_action"
-rm -rf /opt/fpm /opt/fpm.new
-if grep -qs '^# swizzin: fpm' /usr/local/bin/fpm; then rm -f /usr/local/bin/fpm; fi
 # the temporary swap file of a build that did not finish
 if [[ -f /.swapfile ]] && ! grep -qsE '^\s*/\.swapfile\s' /etc/fstab && ! grep -qs '^What=/\.swapfile' /etc/systemd/system/*.swap; then
     swapoff /.swapfile > /dev/null 2>&1
@@ -83,7 +70,7 @@ echo_progress_done
 echo_info "Kept: the user ${master} and their home; they stay in the sudo group.
 The packages swizzin installs for itself, which the server may have had before: ${packages}
 Remove those you no longer need with apt purge, then apt autoremove."
-echo_info "Kept: the contrib and non-free apt components swizzin enabled"
+echo_info "Kept: the non-free apt component swizzin enabled"
 if [[ -f /etc/apt/sources.list.d/nodesource.list ]]; then
     echo_info "Kept: Node.js and its NodeSource apt source, which swizdash added: apt purge nodejs and delete /etc/apt/sources.list.d/nodesource.list and /etc/apt/preferences.d/swizzin-nodesource if nothing else needs them"
 fi

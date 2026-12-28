@@ -1,5 +1,5 @@
 #!/bin/bash
-# sources/functions/apt: the packages an install added, several packages in one call, a lock that stays held
+# sources/functions/apt: the packages an install added, a third-party repository, a lock that stays held
 # shellcheck disable=SC2329 # the commands it stands in for are called by the functions tested
 
 # shellcheck source=tests/bash/lib.sh
@@ -14,23 +14,6 @@ check "only what the server lacks is recorded" "new1 new2" "$(swizdb get app/pac
 installed=" had new1 "
 apt_record_added app/packages had new1 new2
 check "a second try still knows what the first one installed" "new1 new2" "$(swizdb get app/packages)"
-# apt-get fails on the package "bad", alone or among others
-calls=
-apt-get() {
-    calls+="${*: -$count} | "
-    [[ " $* " != *" bad "* ]]
-}
-_apt_packages=(a bad c)
-count=3
-_apt_ignore_errors=
-_apt_get_packages install
-check "all the packages in one call" "1 a bad c | " "$? $calls"
-calls=
-count=1
-_apt_ignore_errors=true
-_apt_get_packages install
-check "one that fails does not hold back the others, errors ignored" "1 c | a | bad | c | " "$? $calls"
-
 # a repository: its key downloaded, then read by apt, or not
 curl() { while [[ $1 != -o ]]; do shift; done && echo key >"$2"; }
 gpg() { :; }

@@ -193,13 +193,3 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 WantedBy=multi-user.target
 SERVICE
 }
-
-# Writes the units, enables them and starts swizdash
-function swizdash_systemd() {
-    swizdash_units
-    systemctl stop swizdash.socket swizdash > /dev/null 2>&1
-    systemctl daemon-reload
-    systemctl enable -q swizdash.socket swizdash 2>&1 | tee -a "$log"
-    systemctl restart swizdash.socket
-    systemctl start swizdash
-}

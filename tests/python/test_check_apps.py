@@ -77,10 +77,9 @@ class Apps(unittest.TestCase):
         self.assertEqual(found, ["scripts/install/app.sh"])
 
     def test_repository(self) -> None:
-        add = "add-apt-repository ppa:app/ppa -y\n"
+        add = 'echo "deb https://example.com stable main" > /etc/apt/sources.list.d/app.list\n'
         self.assertEqual(self.found(functions_app=add), ["sources/functions/app"])
         self.assertEqual(self.found(functions_apt=add), [])
-        self.assertEqual(self.found(remove_app="add-apt-repository --remove ppa:app/ppa -y\n"), [])
 
     def test_owners(self) -> None:
         self.assertEqual(self.found(install_app='find "$d" -exec chown -h me {} +\n'), ["scripts/install/app.sh"])

@@ -4,11 +4,6 @@
 # Author: liara
 # no-rollback: nginx is the distribution's package, and each config is checked, the former one put back when nginx refuses it
 
-if [[ ! -f /install/.nginx.lock ]]; then
-    echo_error "nginx doesn't appear to be installed. What do you hope to accomplish by running this script?"
-    exit 1
-fi
-
 #shellcheck source=sources/functions/utils
 . /etc/swizzin/sources/functions/utils
 #shellcheck source=sources/functions/letsencrypt
@@ -17,10 +12,6 @@ fi
 . /etc/swizzin/sources/functions/nginx
 
 hostname=$(nginx_main_host)
-
-if [[ ! -f /etc/nginx/modules-enabled/50-mod-http-fancyindex.conf ]]; then
-    ln -s /usr/share/nginx/modules-available/mod-http-fancyindex.conf /etc/nginx/modules-enabled/50-mod-http-fancyindex.conf
-fi
 
 #shellcheck source=sources/functions/fancyindex
 . /etc/swizzin/sources/functions/fancyindex
@@ -40,9 +31,7 @@ function _main_site() {
         sed -i "s/server_name _;/server_name $hostname;/g" "$site" || return 1
         # a failed Let's Encrypt request leaves the domain without certificate: keep the snakeoil one
         if le_cert_ready "$hostname"; then
-            sed -i "s/ssl_certificate .*/ssl_certificate \/etc\/nginx\/ssl\/${hostname}\/fullchain.pem;/g" "$site" || return 1
-            sed -i "s/ssl_certificate_key .*/ssl_certificate_key \/etc\/nginx\/ssl\/${hostname}\/key.pem;/g" "$site" || return 1
-            nginx_hsts_default || return 1
+            le_site_cert "$hostname" || return 1
         fi
     fi
     # cut by a full disk: nginx accepts an empty file
@@ -71,8 +60,7 @@ nginx_gzip_conf
 if grep -qsF "Le_Webroot='${le_webroot}'" /root/.acme.sh/*/*.conf; then le_webroot_add; fi
 
 # the package upgrade restarts nginx: check the config first
-nginx -t > /dev/null 2>&1 || {
-    nginx -t
+nginx_config_ok || {
     echo_error "The nginx config is invalid, nginx was not reloaded and will not start again until it is fixed"
     exit 1
 }

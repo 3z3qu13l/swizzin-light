@@ -96,6 +96,8 @@ install_again() (
         eval "$f() { :; }"
     done
     rutorrent_geoip_wanted() { false; }
+    check_installed() { false; }
+    get_candidate_version() { [[ -n $no_rar ]] || echo 7.01; }
     rutorrent_install
 )
 for kept in /srv/kept /root/kept; do
@@ -115,6 +117,11 @@ for kept in /srv/kept /root/kept; do
     check_rc "an install that cannot put it back fails" 1 _rutorrent_take_back
     unset -f mv
     check "and leaves it" kept "$(cat "$kept/master1/settings/file")"
+
+    no_rar=1
+    check_rc "an install without rar in apt fails" 1 install_again
+    check "and leaves it too" kept "$(cat "$kept/master1/settings/file")"
+    no_rar=
 
     # its clone is already there
     check_rc "the next one puts it back" 0 install_again

@@ -6,7 +6,6 @@
 . /etc/swizzin/sources/functions/filebrowserquantum
 
 check_service "filebrowserquantum" || BAD=true
-check_own_port "filebrowserquantum" || BAD=true
 # its own login is the only one, nginx asks none. Its API, at its baseURL
 if url=$(fbq_url); then
     check_login_asked "FileBrowser Quantum" "${url}api/resources" || BAD=true

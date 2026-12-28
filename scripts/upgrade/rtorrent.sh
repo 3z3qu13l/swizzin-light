@@ -5,8 +5,6 @@
 # no-rollback: restore_old_rtorrent reinstalls the former packages when the new ones cannot be installed. Once
 # they are, they stay: a line of the .rtorrent.rc can keep rTorrent from starting, which the former one would not repair
 
-export DEBIAN_FRONTEND=noninteractive
-
 #shellcheck source=sources/functions/rtorrent
 . /etc/swizzin/sources/functions/rtorrent
 
