@@ -93,9 +93,9 @@ esac
 # Unset at once, so no program box starts inherits it
 box_password=${BOX_PASSWORD-}
 unset BOX_PASSWORD
-# without the password given to chpasswd, which would stay in the log and its backups
+# without the password given to chpasswd, or typed after ftp-guest, which would stay in the log and its backups
 logged=$*
-[[ $1 == chpasswd ]] && logged="$1 $2"
+[[ $1 =~ ^(chpasswd|ftp-guest)$ ]] && logged="$1 $2"
 echo_log_only ">>>> \`box ${logged}\`"
 echo_log_only "git @ $(git --git-dir=/etc/swizzin/.git rev-parse --short HEAD 2>&1)"
 normal=$nc
@@ -398,6 +398,7 @@ Usage:	box
 	box chpasswd ${bold}username${normal} [ password ]
 	box fix-downloads ${bold}username${normal}
 	box media-access ${bold}app${normal} ${bold}folder${normal}
+	box ftp-guest [ add [ --expiresInDays ${bold}days${normal} ] [ --uploadAllowed ] | remove | passwd ]
 	box test [ ${bold}pkg1${normal} ... ]
 	box status [ --refresh ]
 	box logs ${bold}pkg${normal} [ -f ] [ -n ${bold}lines${normal} ]
@@ -419,6 +420,11 @@ HELP
     _help_item fix-downloads "Makes files moved into the download folders openable from the web again (a moved file keeps its own permissions)"
     _help_item media-access "Lets Jellyfin read a library folder and what is added to it later, and nothing else in the home. Run it again after moving files in from elsewhere" \
         "Example: box media-access jellyfin /home/user/media"
+    _help_item ftp-guest "An FTP account that only reads ~/torrents/rtorrent and ~/torrents/qbittorrent. add makes it, with a random password (again: shows a folder made since), passwd changes its password, remove deletes it" \
+        "Example: box ftp-guest add --expiresInDays 7 --uploadAllowed" \
+        "--expiresInDays ends its access after that many days: no login, and what is under way is cut. Without it, no limit" \
+        "--uploadAllowed lets it add files to ~/torrents/guest-uploads, and never replace or delete one. Nothing limits their size: they can fill the disk" \
+        "Without a terminal: BOX_PASSWORD=<password> box ftp-guest passwd"
     _help_item update "Updates your local swizzin repository to the latest version and runs its update scripts. It checks out master and resets /etc/swizzin to it, local changes included" \
         "--dev runs the update scripts of /etc/swizzin as it is, without git (as a /etc/swizzin/.dev.lock file does every time)"
     _help_item list "Lists the packages box manages"
@@ -822,6 +828,61 @@ if [[ $(git -C /etc/swizzin rev-parse HEAD 2> /dev/null) != "$(git -C /etc/swizz
     echo_info "Currently on $branch_name ($(git -C /etc/swizzin rev-parse --short HEAD 2> /dev/null)), not origin/master"
 fi
 
+# _ftp_guest <add|remove|passwd> [<option of add>...]: the FTP account that only reads the downloads (sources/functions/vsftpd)
+function _ftp_guest() {
+    local command=$1 days='' upload='' end
+    shift
+    while [[ $command == add && -n $1 ]]; do
+        if [[ $1 == --uploadAllowed ]]; then
+            upload=1
+        elif [[ $1 == --expiresInDays && $2 =~ ^[1-9][0-9]{0,3}$ ]]; then
+            days=$2
+            shift
+        else
+            break
+        fi
+        shift
+    done
+    [[ $command =~ ^(add|remove|passwd)$ && $# == 0 ]] || _usage "ftp-guest <add [--expiresInDays <days>] [--uploadAllowed]|remove|passwd>"
+    if [[ ! -f /install/.vsftpd.lock ]]; then
+        echo_error "vsftpd is not installed: box install vsftpd"
+        exit 1
+    fi
+    #shellcheck source=sources/functions/utils
+    . /etc/swizzin/sources/functions/utils
+    #shellcheck source=sources/functions/vsftpd
+    . /etc/swizzin/sources/functions/vsftpd
+    if [[ $command != add && ! -d $vsftpd_guest_dir ]]; then
+        echo_error "There is no FTP guest: box ftp-guest add"
+        exit 1
+    fi
+    case $command in
+        add)
+            vsftpd_guest_add "$days" "$upload"
+            echo_success "The FTP guest reads ~/torrents/rtorrent and ~/torrents/qbittorrent, over TLS. Its name and password are in ${vsftpd_guest_info}"
+            if vsftpd_guest_uploading; then echo_info "It can add files to ~/torrents/${vsftpd_guest_uploads}, and never replace or delete one. Nothing limits their size: watch the disk"; fi
+            if end=$(vsftpd_guest_end); then echo_info "Its access ends on $(date -d "@$end" '+%F at %R')"; fi
+            ;;
+        remove)
+            vsftpd_guest_remove
+            echo_success "The FTP guest is removed"
+            ;;
+        *)
+            user=$vsftpd_guest pass=$box_password
+            password_check
+            if [[ $pass == "$(_get_user_password "$(_get_master_username)")" ]]; then
+                echo_error "This is your own password, which also opens SSH and sudo: the guest needs another one"
+                exit 1
+            fi
+            if ! vsftpd_guest_password "$pass"; then
+                echo_error "Could not change the password of ${user} (see $log)"
+                exit 1
+            fi
+            echo_success "Password for ${user} changed, it is in ${vsftpd_guest_info}"
+            ;;
+    esac
+}
+
 # _usage <command and its arguments>: says how a command is used and exits
 function _usage() {
     echo_error "Correct usage: box $1"
@@ -863,6 +924,9 @@ case "$1" in
     "media-access")
         [[ -n $3 && -z $4 ]] || _usage "media-access <app> <folder>"
         _media_access "$@"
+        ;;
+    "ftp-guest")
+        _ftp_guest "${@:2}"
         ;;
     "rtx")
         /usr/local/bin/swizzin/rtx "${@:2}"

@@ -57,6 +57,9 @@ BOX_PASSWORD=<password> bash /etc/swizzin/setup.sh --unattend rtorrent rutorrent
 | `box chpasswd <user>` | Changes your password: system, site, qBittorrent, FileBrowser Quantum. Jellyfin has its own, changed in its settings. Without a terminal: `BOX_PASSWORD=<password> box chpasswd <user>` |
 | `box fix-downloads <user>` | Makes files moved (`mv`) into the download folders openable from the web again |
 | `box media-access jellyfin <folder>` | Lets Jellyfin read a library folder and what is added to it later, and nothing else in your home. Run it again after moving files in from elsewhere |
+| `box ftp-guest add` | Makes `ftpguest`, an FTP account that only reads `~/torrents/rtorrent` and `~/torrents/qbittorrent`: no upload unless allowed, no SSH. Its random password is in `/root/.ftpguest.info`; `box ftp-guest passwd` changes it, `box ftp-guest remove` deletes the account. Needs vsftpd. Run `add` again after installing the other client |
+| `box ftp-guest add --expiresInDays <days>` | The same, for that many days: then no login works, and what is under way is cut. Run `add` again with it to move the date, or to open an access that ended. Without it, no limit |
+| `box ftp-guest add --uploadAllowed` | The same, and the guest can add files to `~/torrents/guest-uploads`, never replace or delete one. Nothing limits their size: a guest can fill the disk. To stop the uploads, `remove` the guest, which leaves you the files, and `add` it again |
 | `box rtx` | Installs or removes ruTorrent plugins and themes |
 | `box list` | The apps and what they are |
 | `box uninstall` | Removes every app, then swizzin itself. Your user, their home and the packages swizzin installs for itself stay |

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizzin) at `a740c91a` (2026-12-28), whose [changelog](https://github.com/3z3qu13l/swizzin/blob/a740c91a/CHANGELOG.md) has what came before.
 
+### Added
+
+- `box ftp-guest add`: an FTP account that only reads the downloads of rTorrent and qBittorrent, for transfers of many files. It has no SSH and can write nothing. `--expiresInDays <days>` ends its access after that many days, `--uploadAllowed` lets it add files to `~/torrents/guest-uploads`, without replacing or deleting any.
+
 ### Changed
 
 - One user, the one `setup.sh` creates, on Debian 12 or 13, amd64.

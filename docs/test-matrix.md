@@ -25,7 +25,7 @@ An empty cell: the command does nothing special there. A `—` cell: the command
 | rtorrent | | ☐ | ☐ | | `RTORRENT_REMOVE_CONFIRM` | Built on the server; box remove also removes ruTorrent (asks first; no keeps both and exits 10); `~/.rtorrent.rc` stays as `~/.rtorrent.rc.bak`; a failed build leaves the installed rTorrent running |
 | rutorrent | `/rutorrent/` | ☐ | ☐ | | `RUTORRENT_PURGE` | Needs rtorrent; also `box rtx`; runs as the user (`systemctl show -p User swizzin-rutorrent@<user>`); kept settings go to `/root/rutorrent-profiles.kept` and come back at the next install; an API client without `Origin` gets in, a page of another site does not |
 | swizdash | port 8444 | ☐ | ☐ | | `SWIZDASH_PURGE` | Its page installs vsftpd, ffmpeg, filebrowserquantum and rutorrent; it says that rtorrent, qbittorrent, jellyfin and letsencrypt ask questions and sends you to SSH: its catalog is shared with swizzin; an upgrade whose release does not answer puts the previous one back |
-| vsftpd | FTP 21 | — | ☐ | | | TLS 1.0 refused; 5 wrong passwords in 10 minutes ban the address for 1 hour; passive connections on TCP 32002-32101 |
+| vsftpd | FTP 21 | — | ☐ | | | TLS 1.0 refused; 5 wrong passwords in 10 minutes ban the address for 1 hour; passive connections on TCP 32002-32101; box remove deletes the FTP guest too |
 
 ## Commands that are not about one app
 
@@ -33,6 +33,8 @@ An empty cell: the command does nothing special there. A `—` cell: the command
 - `box update` twice in a row: the second one changes nothing and warns about nothing.
 - The local ports: `nft list table inet swizzin_local` holds qBittorrent's, FileBrowser Quantum's and Jellyfin's; `runuser -u nobody -- curl http://127.0.0.1:<qBittorrent's port>/` gets "Connection refused", also after a reboot.
 - `box media-access jellyfin <folder>`: Jellyfin reads the folder and what is added to it, not the rest of the home.
+- `box ftp-guest add`, then `passwd`, then `remove`: over FTP with TLS, the guest lists and downloads both folders, `/etc/passwd`, an upload and a deletion are refused, SSH refuses it; the user's own FTP still works, also after a reboot; `remove` leaves no account and no file.
+- `box ftp-guest add --expiresInDays 1 --uploadAllowed`: the guest adds a file and a folder in `guest-uploads`; replacing, resuming, renaming or deleting one, and a transfer without TLS, are refused; the user reads and deletes what was sent. Once the date is past (`chage -E 0 ftpguest`), the login is refused, `box test vsftpd` passes, and `add` without `--expiresInDays` refuses to open it again. `remove` leaves the files, the user's.
 - `box fix-downloads <user>` after an `mv` into `~/torrents/rtorrent`, ruTorrent installed: the file opens at `/rtorrent.downloads/`.
 - A Ctrl-C during `box upgrade filebrowserquantum`, then another `box`: it waits, and names what still runs.
 - `box update` with an app's unit changed by hand: written again, the app restarted.

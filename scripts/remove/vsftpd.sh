@@ -9,6 +9,7 @@
 . /etc/swizzin/sources/functions/vsftpd
 
 systemctl disable -q --now vsftpd >> "$log" 2>&1
+vsftpd_guest_remove
 apt_remove --purge vsftpd
 rm -f /etc/vsftpd.conf /var/log/vsftpd.log
 # its log gone, the jail would stop fail2ban starting

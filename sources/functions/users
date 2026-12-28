@@ -119,7 +119,7 @@ function password_check() {
     while :; do
         if [[ -z $pass ]]; then
             if _no_terminal; then
-                echo_error "No password given: pass it in BOX_PASSWORD, BOX_PASSWORD=<password> box chpasswd <user>"
+                echo_error "No password given: put BOX_PASSWORD=<password> before the command"
                 exit 1
             fi
             _read_password "Enter new password for ${user}. Leave empty to generate."

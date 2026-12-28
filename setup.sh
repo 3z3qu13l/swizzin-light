@@ -38,7 +38,7 @@ fi
 umask 022
 
 export log=/root/logs/swizzin.log
-mkdir -p /root/logs
+install -d -m 700 /root/logs
 touch "$log"
 
 # Setting up /etc/swizzin
@@ -236,7 +236,7 @@ _existing_master
 
 _os() {
     if [ ! -d /install ]; then mkdir /install; fi
-    if [ ! -d /root/logs ]; then mkdir /root/logs; fi
+    install -d -m 700 /root/logs
 }
 
 function _preparation() {
