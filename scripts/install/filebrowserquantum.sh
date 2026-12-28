@@ -66,8 +66,7 @@ if ! fbq_set_password "$user" "$(_get_user_password "$user")"; then
     echo_warn "Could not create the FileBrowser Quantum user (see $log), run box chpasswd ${user} to retry"
 fi
 
-unit_write filebrowserquantum "$user" "FileBrowser Quantum, web file manager" "${fbq_bin} -c ${confdir}/config.yaml" \
-    UMask=002 "WorkingDirectory=${confdir}" TimeoutStopSec=20
+unit_write filebrowserquantum "$(filebrowserquantum_unit)" || exit 1
 echo_progress_done
 
 nginx_app_setup filebrowserquantum "FileBrowser Quantum"

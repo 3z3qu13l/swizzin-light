@@ -364,8 +364,8 @@ function _post() {
     if ! grep -q -ow '^export PATH=$PATH:/usr/local/bin/swizzin$' ~/.bashrc; then
         echo "export PATH=\$PATH:/usr/local/bin/swizzin" >> /root/.bashrc
     fi
-    echo "Defaults    secure_path = /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bin/swizzin" > /etc/sudoers.d/secure_path
-    chmod 440 /etc/sudoers.d/secure_path
+    _install_sudoers swizzin-path "Defaults secure_path = /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bin/swizzin" ||
+        echo_warn "Could not write /etc/sudoers.d/swizzin-path: sudo box will not find box, use sudo /usr/local/bin/swizzin/box"
 
     if [[ $install_failed == true ]]; then
         echo_warn "Swizzin is installed, but some apps are not: see the errors above, then box install <app> to retry"

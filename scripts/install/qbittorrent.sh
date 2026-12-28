@@ -15,20 +15,16 @@
 . /etc/swizzin/sources/functions/fpm
 #shellcheck source=sources/functions/units
 . /etc/swizzin/sources/functions/units
-#shellcheck source=sources/functions/localguard
-. /etc/swizzin/sources/functions/localguard
 
 qbittorrent_build
 
 user=$(_get_master_username)
-unit_write qbittorrent@ %i "qBittorrent-nox for %i" /usr/bin/qbittorrent-nox
+unit_write qbittorrent@ "$(qbittorrent_unit)" || exit 1
 qbittorrent_config "$user" || exit 1
-# before its first start: only the master, nginx and root reach its port
-local_guard_update qbittorrent
+nginx_app_setup qbittorrent qBittorrent
 echo_progress_start "Starting qBittorrent"
 systemctl enable -q --now "qbittorrent@${user}" >> "$log" 2>&1
 echo_progress_done
-nginx_app_setup qbittorrent qBittorrent
 app_must_start qBittorrent "qbittorrent@${user}" wait_http "http://127.0.0.1:$(qbittorrent_webui_setting "$user" Port)/" 300
 
 touch /install/.qbittorrent.lock

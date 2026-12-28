@@ -1,5 +1,5 @@
 #!/bin/bash
-# The owner-only rules of the apps' local ports (local_guard_update), kept in step with a port changed in an app's own
+# The owner-only rules of the apps' local ports (local_guard_update), kept in step with their nginx confs and Jellyfin's
 # settings. A server whose kernel has no nftables (some containers) gets the warning, not a failed update
 
 #shellcheck source=sources/functions/localguard

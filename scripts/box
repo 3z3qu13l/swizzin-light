@@ -19,14 +19,24 @@
 # nginx (www-data) and the apps read what the scripts create: under a hardened umask (077) sites answer 500
 umask 022
 # _box_lock_holder <lock>: "pid <n>, box <command>" of the box that holds the lock, from /proc/locks; never its other
-# arguments, which can hold a password
+# arguments, which can hold a password. Of a box that was interrupted, what it left running
 # shellcheck disable=SC2329 # called by the bash -c that waits for the lock, below
 function _box_lock_holder() {
     local ino pid child cmd
     ino=$(stat -c %i "$1") || return
-    # flock -o holds it: the box it runs is its child. "->" lines are the ones waiting
+    # flock took it: the box it runs is its child. "->" lines are the ones waiting
     pid=$(awk -v i="$ino" '$2 != "->" && $6 ~ ":" i "$" {print $5; exit}' /proc/locks)
-    [[ $pid =~ ^[0-9]+$ ]] || return
+    # a container does not show the lock of a process that ended
+    if [[ ! $pid =~ ^[0-9]+$ || ! -d /proc/$pid ]]; then
+        # the boxes that wait have the file open too, through flock
+        for pid in $(find /proc/[0-9]*/fd -lname "$1" 2> /dev/null | cut -d/ -f3 | sort -un); do
+            child=$(tr -dc '[:print:]' 2> /dev/null < "/proc/$pid/comm")
+            [[ -n $child && $child != flock ]] || continue
+            printf 'pid %s, %s, left by a box command that was interrupted' "$pid" "$child"
+            return
+        done
+        return
+    fi
     child=$(pgrep -P "$pid" | head -1)
     # "bash <box> <command>"
     [[ -n $child ]] && cmd=$(tr '\0' '\n' < "/proc/$child/cmdline" 2> /dev/null | sed -n '/^bash$/{n;n;p;q}')
@@ -34,9 +44,9 @@ function _box_lock_holder() {
 }
 export -f _box_lock_holder
 # One box at a time changes the server: two would overwrite each other's /etc/htpasswd, or run scripts that box update
-# is replacing. A box its scripts run holds it already (SWIZZIN_BOX_LOCK). Held by flock, not by box: with -o an app
-# process a script leaves running does not keep it. A busy lock is waited for, up to 30 minutes: swizdash runs each
-# install or removal as a box of its own
+# is replacing. A box its scripts run holds it already (SWIZZIN_BOX_LOCK). Held by all that box starts, not by flock alone
+# (-o): after a Ctrl-C or a lost session, an upgrade that must end goes on without box. A busy lock is waited for, up to 30
+# minutes: swizdash runs each install or removal as a box of its own
 #
 # --test goes first, as a whole argument only: a password that contains it is no flag
 args=() runtests=
@@ -67,11 +77,11 @@ case $1 in
             export SWIZZIN_BOX_LOCK=1
             # shellcheck disable=SC2016 # expanded by the bash it starts
             exec bash -c '
-                flock -n -o -E 200 "$1" "${@:2}"
+                flock -n -E 200 "$1" "${@:2}"
                 rc=$?
                 if ((rc == 200)); then
                     echo_info "Waiting for another box command to finish ($(_box_lock_holder "$1"))..."
-                    flock -w 1800 -o -E 200 "$1" "${@:2}"
+                    flock -w 1800 -E 200 "$1" "${@:2}"
                     rc=$?
                     ((rc == 200)) && echo_error "Another box command is running, nothing was changed: try again once it is done"
                 fi
@@ -281,16 +291,19 @@ We URGE you to migrate to a supported release if/while you still have the chance
         . /etc/swizzin/sources/functions/utils
         git_unlock /etc/swizzin
         echo_progress_start "Updating swizzin local repository"
+        # before anything changes: without network, the local changes stay
+        # --force: a release tag moved on GitHub would otherwise fail every fetch
+        if ! git -C /etc/swizzin fetch --all --tags --prune --force >> "$log" 2>&1; then
+            echo_error "Failed to update from git, nothing was changed (see $log). box update --dev runs the local update scripts without git"
+            exit 1
+        fi
         git -C /etc/swizzin checkout "${git_ref}" >> "$log" 2>&1 ||
             {
                 echo_warn "Unclean repo detected, resetting current branch."
                 git -C /etc/swizzin reset --hard >> "$log" 2>&1
                 git -C /etc/swizzin checkout "${git_ref}" >> "$log" 2>&1
             }
-        # reset only after a fetch that worked: else it moves to the copy of ${git_ref} already here and reports an update
-        # --force: a release tag moved on GitHub would otherwise fail every fetch
-        if ! git -C /etc/swizzin fetch --all --tags --prune --force >> "$log" 2>&1 ||
-            ! git -C /etc/swizzin reset --hard "${git_ref}" >> "$log" 2>&1; then
+        if ! git -C /etc/swizzin reset --hard "${git_ref}" >> "$log" 2>&1; then
             echo_error "Failed to update from git (see $log). box update --dev runs the local update scripts without git"
             exit 1
         fi
@@ -457,6 +470,7 @@ function _require_master() {
 }
 
 function _chpasswd() {
+    local app helper list unchanged=()
     user="$2"
     _require_master "$user"
 
@@ -473,17 +487,19 @@ function _chpasswd() {
         echo_error "Could not write /root/.master.info"
         exit 1
     fi
-    _htpasswd_set /etc/htpasswd "$user" <<< "$pass" || webfail=1
+    _htpasswd_set /etc/htpasswd "$user" <<< "$pass" || unchanged+=("the web login")
     _htpasswd_perms /etc/htpasswd
-    # each app that keeps a login has its <app>_chpasswd in sources/functions, in a subshell: none stops the others
+    # each app that keeps a login has its <app>_chpasswd in sources/functions, which fails when the app keeps the old one. In
+    # a subshell: none stops the others
     for app in $(_get_installed_apps); do
         helper=$(grep -lsF "function ${app}_chpasswd()" /etc/swizzin/sources/functions/*) || continue
         # shellcheck source=/dev/null # found by its content
-        (. "$helper" && "${app}_chpasswd" "$user" "$pass")
+        (. "$helper" && "${app}_chpasswd" "$user" "$pass") || unchanged+=("$app")
     done
     unset pass
-    if [[ -n $webfail ]]; then
-        echo_warn "The password of $user is changed, except their web login (see $log): run box chpasswd $user again"
+    if ((${#unchanged[@]})); then
+        printf -v list '%s, ' "${unchanged[@]}"
+        echo_error "The password of $user is changed, but the old one may still open: ${list%, } (see $log). Run box chpasswd $user again"
         exit 1
     fi
     echo_success "Password for $user changed"

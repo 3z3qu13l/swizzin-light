@@ -22,12 +22,19 @@ nginx_rewrite_stopped jellyfin "$owner" "$jellyfin_xml" "Could not set Jellyfin'
     # a network.xml edited by hand may have no list to add it to: it would then send plain HTTP to its own HTTPS port
     _as_user "$owner" grep -qzP '<KnownProxies>(\s*<string>[^<]*</string>)*\s*<string>127\.0\.0\.1</string>' "$jellyfin_xml" ||
     upstream=https://127.0.0.1:${port_https}
+# without an address it listens on all of them, and its login is the user's password
+if ! _as_user "$owner" grep -qzP '<LocalNetworkAddresses>\s*<string>' "$jellyfin_xml"; then
+    echo_error "Jellyfin would answer the network without nginx: no address could be set in ${jellyfin_xml} (see $log)"
+    exit 1
+fi
 #
 # Create our nginx application conf for jellyfin
 nginx_app_conf /etc/nginx/apps/jellyfin.conf "Jellyfin" <<- NGINXCONF || exit 1
 	location /jellyfin {
 		proxy_pass ${upstream};
 		include /etc/nginx/snippets/proxy-app.conf;
+		# Jellyfin's own, not the site password (nginx_login_zone)
+		proxy_set_header Authorization \$swizzin_authorization;
 		proxy_redirect off;
 		auth_basic off;
 		$(nginx_error_quiet)

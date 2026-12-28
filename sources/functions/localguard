@@ -15,18 +15,22 @@ local_guard_nft_dropin=/etc/systemd/system/nftables.service.d/swizzin-local-guar
 
 # _local_guard_entries [<app>...]: prints "<port> <account that answers on it> <guard|login>" for each port of the apps
 # installed, running, or being installed (<app>). guard: only root, nginx and the master connect to it; login: the system's
-# accounts too. A subshell: the app helpers it sources stay out of the caller
+# accounts too. A subshell: the helpers it sources stay out of the caller
 function _local_guard_entries() (
     local app port master
     master=$(_get_master_username)
+    # Jellyfin last, whose account writes its own ports: the first rule of a port wins
     for app in qbittorrent filebrowserquantum jellyfin; do
         [[ -f /install/.$app.lock || " $* " == *" $app "* ]] || systemctl -q is-active "$(app_unit "$app")" || continue
-        # shellcheck source=/dev/null
-        . "/etc/swizzin/sources/functions/$app"
         case $app in
-            qbittorrent) echo "$(qbittorrent_webui_setting "$master" Port) $master guard" ;;
-            filebrowserquantum) echo "$(yaml_port "$(_fbq_config)") $master login" ;;
-            *) for port in $(jellyfin_ports); do echo "$port jellyfin login"; done ;;
+            # from nginx's conf: in their settings, which any app of the user can write, the port could be another app's
+            qbittorrent) echo "$(nginx_app_port "$app") $master guard" ;;
+            filebrowserquantum) echo "$(nginx_app_port "$app") $master login" ;;
+            *)
+                #shellcheck source=sources/functions/jellyfin
+                . /etc/swizzin/sources/functions/jellyfin
+                for port in $(jellyfin_ports); do echo "$port jellyfin login"; done
+                ;;
         esac
     done
 )
@@ -43,7 +47,7 @@ function _local_guard_rules() {
     system="0-$((${uid_min:-1000} - 1))"
     ((${uid_max:=60000} >= 65535)) || system+=", $((uid_max + 1))-65535"
     while read -r port account mode; do
-        # the port comes from a settings file: below 1024, the rule could close nginx or SSH
+        # Jellyfin's comes from its settings file: below 1024, the rule could close nginx or SSH
         { _valid_port "$port" && ((10#$port >= 1024)) && uid=$(id -u "$account" 2> /dev/null); } || continue
         clients="0, $(id -u www-data), ${master_uid}"
         [[ $mode == guard ]] || clients="${system}, ${master_uid}"

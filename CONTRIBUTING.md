@@ -41,11 +41,11 @@ The rules every script follows (privileges, races, upgrades, protections) are in
 
 - `apt`: `apt_install`, `apt_remove`, `apt_update`, never raw `apt-get`: they wait for apt's lock and end the script on a failure. `apt_repo_add` for a third-party repository.
 - `users`: `_as_user`, `_rewrite_file`, `_write_user_file`, `_keep_user_conf` for anything root reads or writes in the home; `_as_builder` for a command that runs the code of others.
-- `utils`: `wait_http`, `unit_sandbox`, `unit_hide_keys`, `while_stopped`, `restart_checked`, `remove_unit`, `remove_app`, `build_prepare`, `root_own_tree`. `units`: `app_unit`, `unit_write`.
+- `utils`: `wait_http`, `unit_sandbox`, `unit_hide_keys`, `while_stopped`, `restart_checked`, `remove_unit`, `remove_app`, `build_prepare`, `root_own_tree`. `units`: `app_unit`; `unit_text` and `unit_write` for a unit that runs as the user, printed by the app's `<app>_unit`, which `box update` compares with the installed one (`unit_update`).
 - `releases`: `release_fetch` for every download, which checks it (a sha256, the sums file of its release, or `digest`); `release_swap`.
 - `nginx`: `nginx_app_conf`, `nginx_edit_confs`, `nginx_login_limit`; `include snippets/proxy-app.conf` in a location that proxies to an app.
 - `firststart`: `firststart_offline` keeps an app that starts without a login off the network until it has one.
-- `localguard`: `local_guard_update`, called by `box` after an install or a removal, and by an install before the first start of an app no other rule covers.
+- `localguard`: `local_guard_update`, called by `box` after an install or a removal, and by `nginx_app_setup`, which an install runs before the first start of its app.
 - `tmp`: `tmp_cleanup_add` right after each `mktemp`.
 
 Parsing a structured file or computing a hash goes to a module of `sources/python`, with a test in `tests/python`: `swizlogin.py` (qBittorrent's password hash), `swizconf.py` (kept settings), `swizxml.py` (`xml_value`), `swizown.py` (`root_own_tree`). Standard library only, Python 3.11, typed. JSON stays with `jq`.

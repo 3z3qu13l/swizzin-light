@@ -73,48 +73,18 @@ function _makedirs() {
     rtorrent_socket_acl "$user"
 }
 
-# ExecStop: SIGINT is rTorrent's clean shutdown on every version (stopped announces, session saved), then it waits for it to
-# exit before systemd sends SIGTERM to what is left of the unit. Not screen quit: it hangs up rTorrent and returns at once.
-# Matched on its user and command line: libtorrent renames the process (rtorrent-main), and MainPID is
-# unknown when the unit started next to a left-over rTorrent.
-# Restart: screen exits 0 when rTorrent dies, so systemd sees a clean stop and on-failure never fires: always, with a start
-# limit for a crash loop. systemctl stop never triggers it; quitting rTorrent from its screen does
-_systemd() {
-    cat > /etc/systemd/system/rtorrent@.service << EOF
-[Unit]
-Description=rTorrent
-After=network.target
-StartLimitIntervalSec=300
-StartLimitBurst=5
-
-[Service]
-Type=forking
-User=%i
-# no-sandbox: ruTorrent reads in /tmp what the commands it runs through rTorrent leave there
-NoNewPrivileges=yes
-$(unit_hide_keys %i)
-ExecStartPre=-/bin/rm -f /home/%i/.sessions/rtorrent.lock
-ExecStart=/usr/bin/screen -d -m -fa -S rtorrent /usr/bin/rtorrent
-ExecStop=/bin/sh -c 'pkill -INT -u %i -f ^/usr/bin/rtorrent; while pgrep -u %i -f ^/usr/bin/rtorrent > /dev/null; do sleep 1; done'
-Restart=always
-RestartSec=10
-WorkingDirectory=/home/%i/
-
-[Install]
-WantedBy=multi-user.target
-EOF
-}
-
 export DEBIAN_FRONTEND=noninteractive
 
 #shellcheck source=sources/functions/rtorrent
 . /etc/swizzin/sources/functions/rtorrent
+#shellcheck source=sources/functions/units
+. /etc/swizzin/sources/functions/units
 
 tmp_exec
 depends_rtorrent
 build_rtorrent
 install_rtorrent
-_systemd
+unit_write rtorrent@ "$(rtorrent_unit)" || exit 1
 user=$(_get_master_username)
 echo_progress_start "Setting up rTorrent for ${user}"
 rtorrent_port_range && _makedirs && _rconf || exit 1

@@ -51,9 +51,10 @@ function swizdash_download() {
     chown -R root:root "$new"
     chmod -R u=rwX,go=rX "$new"
 
-    # the units the release runs with, its health check included
-    swizdash_units
-    systemctl daemon-reload
+    # the units go with the release, its health check included
+    local release_units=_swizdash_release_units
+    units_saved=$(mktemp -d) || exit 1
+    tmp_cleanup_add "$units_saved"
     # the socket, not the service: stopping it stops the service too (Requires=), and no request starts the service
     # halfway through the swap
     release_swap swizdash swizdash.socket "$swizdash_dir" "$swizdash_version" \
@@ -61,6 +62,19 @@ function swizdash_download() {
         history.db history.db-wal history.db-shm
     swizdash_helper
     return 0
+}
+
+# _swizdash_release_units <new|old>: for release_swap: writes swizdash's units, or puts back in place those of the release
+# before
+function _swizdash_release_units() {
+    local f dir=/etc/systemd/system
+    if [[ $1 == new ]]; then
+        for f in swizdash.{socket,service}; do [[ ! -f $dir/$f ]] || cp -p "$dir/$f" "$units_saved/"; done
+        swizdash_units
+    else
+        for f in "$units_saved"/*; do [[ ! -f $f ]] || cp -p "$f" "$dir/"; done
+    fi
+    systemctl daemon-reload
 }
 
 # Waits up to a minute for swizdash to serve its page to the master on its socket, as nginx asks: the request starts

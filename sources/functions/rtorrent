@@ -1,5 +1,5 @@
 #!/bin/bash
-# rTorrent: libtorrent and rTorrent builds, its port range, its socket's ACL
+# rTorrent: libtorrent and rTorrent builds, its unit, its port range, its socket's ACL
 
 #shellcheck source=sources/functions/utils
 . /etc/swizzin/sources/functions/utils
@@ -25,6 +25,43 @@ function rtorrent_port_range() {
     }' | shuf -n 1) && return 0
     echo_warn "No port range is left for rTorrent"
     return 1
+}
+
+# rtorrent_unit: prints its unit.
+# ExecStop: SIGINT is rTorrent's clean shutdown on every version (stopped announces, session saved), then it waits for it to
+# exit before systemd sends SIGTERM to what is left of the unit. Not screen quit: it hangs up rTorrent and returns at once.
+# Matched on its user and command line: libtorrent renames the process (rtorrent-main), and MainPID is
+# unknown when the unit started next to a left-over rTorrent. Minutes with thousands of torrents or on a slow disk: killed
+# before the end, it checks them all again.
+# Restart: screen exits 0 when rTorrent dies, so systemd sees a clean stop and on-failure never fires: always, with a start
+# limit for a crash loop. systemctl stop never triggers it; quitting rTorrent from its screen does
+function rtorrent_unit() {
+    cat << EOF
+# Written by swizzin, again by box update: your changes go in a drop-in (systemctl edit)
+[Unit]
+Description=rTorrent
+After=network.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=forking
+User=%i
+$(unit_sandbox full)
+# after unit_sandbox, which sets it: ruTorrent reads in /tmp what the commands it runs through rTorrent leave there
+PrivateTmp=no
+$(unit_hide_keys %i)
+ExecStartPre=-/bin/rm -f /home/%i/.sessions/rtorrent.lock
+ExecStart=/usr/bin/screen -d -m -fa -S rtorrent /usr/bin/rtorrent
+ExecStop=/bin/sh -c 'pkill -INT -u %i -f ^/usr/bin/rtorrent; while pgrep -u %i -f ^/usr/bin/rtorrent > /dev/null; do sleep 1; done'
+TimeoutStopSec=300
+Restart=always
+RestartSec=10
+WorkingDirectory=/home/%i/
+
+[Install]
+WantedBy=multi-user.target
+EOF
 }
 
 # depends_rtorrent: installs what rTorrent runs and is built with

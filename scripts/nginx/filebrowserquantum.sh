@@ -9,8 +9,8 @@
 . /etc/swizzin/sources/functions/filebrowserquantum
 
 config=$(_fbq_config)
-if ! port=$(yaml_port "$config"); then
-    echo_error "No valid port in $config: FileBrowser Quantum's nginx config is not written"
+if ! port=$(yaml_port "$config") || _port_elsewhere filebrowserquantum "$port"; then
+    echo_error "No valid port in $config, or another app's: FileBrowser Quantum's nginx config is not written"
     exit 1
 fi
 

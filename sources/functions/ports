@@ -18,6 +18,16 @@ function _nginx_ports() {
     grep -rhoE "$@" '(127\.0\.0\.1|localhost|\[::1\]):[0-9]+|^\s*listen\s+[^;[:space:]]+' /etc/nginx 2> /dev/null | grep -oE '[0-9]+$'
 }
 
+# nginx_app_port <app>: prints the local port nginx hands the app's requests to, from its conf, which only root writes
+function nginx_app_port() {
+    sed -nE 's|^\s*proxy_pass\s+https?://127\.0\.0\.1:([0-9]+);.*|\1|p' "/etc/nginx/apps/$1.conf" 2> /dev/null | head -n 1
+}
+
+# _port_elsewhere <app> <port>: true when an nginx conf names this port, but the app's own: it is another app's
+function _port_elsewhere() {
+    _nginx_ports --exclude="$1.conf" | grep -qxF -- "$2"
+}
+
 # _ports_taken: prints the TCP ports in use, those port handed out, and those nginx's configs name
 # shellcheck disable=SC2154 # dbdir is exported by sources/functions/swizdb
 function _ports_taken() {
@@ -37,7 +47,7 @@ function port_again() {
         p=$((10#$p))
         # shellcheck disable=SC2154 # dbdir is exported by sources/functions/swizdb
         if [[ -z $(ss -Htln "sport = :$p") ]] && ! grep -sqvxF "$app" "$dbdir/ports/$p" &&
-            ! _nginx_ports --exclude="$app.conf" | grep -qxF "$p"; then
+            ! _port_elsewhere "$app" "$p"; then
             ((p < $2 || p > $3)) || swizdb set "ports/$p" "$app"
             echo "$p"
             return 0

@@ -12,8 +12,6 @@
 
 #shellcheck source=sources/functions/utils
 . /etc/swizzin/sources/functions/utils
-# the package starts vsftpd on Debian's own config, plain FTP without TLS
-apt_install_masked vsftpd -- vsftpd ssl-cert
 
 # TLS 1.2 at least: ssl_tlsv1=NO turns TLS 1.0 off. vsftpd 3.0.5 (Debian 13) has TLS 1.1 off by default;
 # 3.0.3 (Debian 12) has no option for TLS 1.1, and refuses to start on one it does not know (ssl_tlsv1_1)
@@ -64,6 +62,9 @@ pasv_max_port=32101
 ###################
 #listen_port=
 VSC
+# after its config, which apt keeps: the package's own is plain FTP without TLS, and it would start on it at the next boot
+# if this install stopped here
+apt_install_masked vsftpd -- vsftpd ssl-cert
 
 # Check for LE cert, and copy it if available.
 # shellcheck source=sources/functions/letsencrypt
@@ -71,14 +72,13 @@ VSC
 # shellcheck disable=SC2119 # its argument is optional
 le_vsftpd_hook
 
+#shellcheck source=sources/functions/vsftpd
+. /etc/swizzin/sources/functions/vsftpd
+vsftpd_jail_write
 systemctl enable -q vsftpd >> "$log" 2>&1
 systemctl restart vsftpd
 app_must_start vsftpd vsftpd unit_stays_up vsftpd
 echo_progress_done "Configured vsftpd"
-
-#shellcheck source=sources/functions/vsftpd
-. /etc/swizzin/sources/functions/vsftpd
-vsftpd_jail_write
 
 echo_success "Vsftpd installed"
 touch /install/.vsftpd.lock
