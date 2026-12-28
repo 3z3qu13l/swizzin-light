@@ -173,7 +173,7 @@ function _option_parse() {
 
     # Generate a password if it is specifically empty, for a new master only
     if [[ -z $pass && -n ${pass+x} && ! -f /root/.master.info ]]; then
-        pass="$(head /dev/urandom | tr -dc A-Za-z0-9 | head -c16)"
+        pass=$(_random_password)
         echo_info "Generating random password"
         echo -e "\tPass = $pass"
     fi

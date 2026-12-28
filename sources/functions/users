@@ -2,15 +2,16 @@
 # The master, swizzin's one user: their name and password, curl logins on stdin, sudoers, home and web-server ACLs, download
 # listings, running a command as another account
 
-# _write_info <user> <password>: writes /root/.master.info, readable by root only: it also passes on with backups of /root.
-# Written beside it, then renamed over it: a full disk or a power cut leaves the old one whole
+# _write_info <user> <password> [<file>]: writes /root/.master.info, or that file, readable by root only: it also passes on
+# with backups of /root. Written beside it, then renamed over it: a full disk or a power cut leaves the old one whole
 function _write_info() {
-    local file=/root/.master.info tmp
+    local file=${3:-/root/.master.info} tmp
     tmp=$(umask 077 && mktemp "$file.XXXXXX") || return 1
     if printf '%s\n' "$1:$2" > "$tmp" && sync "$tmp" && mv -f "$tmp" "$file"; then return 0; fi
     rm -f "$tmp"
     return 1
 }
+export -f _write_info
 
 # _user_tmpfiles <user>: prints the path of the tmpfiles.d entry of the user's /run folder. The swizzin- prefix keeps their
 # name off a file of the same name that a package or the admin put there
@@ -91,10 +92,16 @@ function _password_refused() {
     pass=
 }
 
+# _random_password: prints a new random password
+function _random_password() {
+    head /dev/urandom | tr -dc A-Za-z0-9 | head -c16
+}
+export -f _random_password
+
 # _generate_password: sets pass to a new password, and shows it until the admin noted it
 function _generate_password() {
     local shown
-    pass=$(head /dev/urandom | tr -dc A-Za-z0-9 | head -c16)
+    pass=$(_random_password)
     # shown from a root-only file: an argument of whiptail would be in the process list, which every account reads
     shown=$(mktemp) || exit 1
     printf 'The generated password for %s is:\n%s\n\nNote this down as this will not be shown again after it is hidden\n' "$user" "$pass" > "$shown"
