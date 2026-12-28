@@ -11,7 +11,7 @@ A seedbox for one person: a few apps, one user, Debian only. It is a reduced ver
 | rutorrent | Web interface of rTorrent. Installs ffmpeg | `/rutorrent/`, downloads at `/rtorrent.downloads/` |
 | qbittorrent | BitTorrent client, one version, built on the server | `/qbittorrent/`, downloads at `/qbittorrent.downloads/` |
 | filebrowserquantum | Files in a browser, and links to share them | `/filebrowserquantum/` |
-| jellyfin | Media server. Its other viewers are added in its own dashboard | `/jellyfin/` |
+| jellyfin | Media server. Its admin has your user name and a password of its own, in `/root/.jellyfin.info`. Its other viewers are added in its own dashboard | `/jellyfin/` |
 | vsftpd | FTP over TLS | port 21 |
 | swizdash | Dashboard of the server and its apps ([swizzin-dashboard](https://github.com/3z3qu13l/swizzin-dashboard)), on Node.js 26 | port 8444 |
 | letsencrypt | The certificate of your domain, renewed on its own | |
@@ -31,7 +31,7 @@ git clone https://github.com/3z3qu13l/swizzin-light.git /etc/swizzin
 bash /etc/swizzin/setup.sh && . ~/.bashrc
 ```
 
-`setup.sh` asks for your user name, a password and the apps, and installs nginx first. The user it creates is swizzin's only one: they have sudo, and their password opens SSH, the site and the apps. After a failure, run it again: it keeps the user it already created. It exits with an error when an app is not installed, or when the `--post-command` fails.
+`setup.sh` asks for your user name, a password and the apps, and installs nginx first. The user it creates is swizzin's only one: they have sudo, and their password opens SSH, the site and the apps, except Jellyfin. After a failure, run it again: it keeps the user it already created. It exits with an error when an app is not installed, or when the `--post-command` fails.
 
 A server that runs swizzin cannot be converted yet: install swizzin-light on a new system.
 
@@ -54,7 +54,7 @@ BOX_PASSWORD=<password> bash /etc/swizzin/setup.sh --unattend rtorrent rutorrent
 | `box test [<app>...]` | Checks that the apps run, answer and refuse a request without a login. `--test` added to `install`, `remove`, `upgrade` or `update` runs it on every app afterwards |
 | `box status` | One screen: each app's service, address, version and last test, disk, memory, then the problems found. Exits 0 without a problem, 1 with one, 2 when it cannot read the state. `--refresh` asks GitHub for the latest versions, kept 6 hours |
 | `box logs <app>` | The last 100 lines of the app's journal. `-f` follows it, `-n <lines>` sets how many |
-| `box chpasswd <user>` | Changes your password: system, site, qBittorrent, FileBrowser Quantum. Jellyfin's is changed in its own settings. Without a terminal: `BOX_PASSWORD=<password> box chpasswd <user>` |
+| `box chpasswd <user>` | Changes your password: system, site, qBittorrent, FileBrowser Quantum. Jellyfin has its own, changed in its settings. Without a terminal: `BOX_PASSWORD=<password> box chpasswd <user>` |
 | `box fix-downloads <user>` | Makes files moved (`mv`) into the download folders openable from the web again |
 | `box media-access jellyfin <folder>` | Lets Jellyfin read a library folder and what is added to it later, and nothing else in your home. Run it again after moving files in from elsewhere |
 | `box rtx` | Installs or removes ruTorrent plugins and themes |

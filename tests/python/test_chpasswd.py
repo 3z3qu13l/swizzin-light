@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def marked_apps() -> set[str]:
-    """The apps box chpasswd changes, or warns about, according to the matrix."""
+    """The apps box chpasswd changes, according to the matrix."""
     rows = [
         [cell.strip() for cell in line.split("|")]
         for line in (ROOT / "docs/test-matrix.md").read_text(encoding="utf-8").splitlines()

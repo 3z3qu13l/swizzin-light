@@ -14,12 +14,13 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 - The local firewall covers the ports of qBittorrent, FileBrowser Quantum and Jellyfin only.
 - ruTorrent's nginx config always goes to the user's own PHP and rTorrent.
 - Jellyfin's nginx config includes `snippets/proxy-app.conf` like the other apps: Jellyfin gets the address the browser asked for as `Host`, and uploads have no size limit.
+- Jellyfin's admin has a password of its own, made by the install and kept in `/root/.jellyfin.info`, no longer the user's, which opens SSH and sudo: the login of Jellyfin is open to the Internet. `box chpasswd` does not change it. A Jellyfin already installed keeps its login, without that file: if it is still the user's password, change it in Jellyfin's settings.
 
 ### Fixed
 
 - A `box` interrupted by Ctrl-C or a lost session keeps the lock until what it started ends: two could work on the same app at once. `rtx` and `uninstall` run by hand take it too.
 - `box update` rewrites the services of rTorrent, qBittorrent and FileBrowser Quantum when they changed, and puts the former one back when the new one does not stay up. It fetches before it touches local changes.
-- `box chpasswd` fails, and names them, when qBittorrent or FileBrowser Quantum keeps the old password. Jellyfin's is still changed in its own settings.
+- `box chpasswd` fails, and names them, when qBittorrent or FileBrowser Quantum keeps the old password.
 - FileBrowser Quantum's password no longer goes through the environment of a process of the user's, which their other apps can read.
 - The rule of an app's local port is in place before nginx sends anything there, and comes from nginx's conf: an app could claim the port of another in its settings. Jellyfin never gets the site password a browser sends by habit.
 - vsftpd has its config before its package, and its ban before its first start.
