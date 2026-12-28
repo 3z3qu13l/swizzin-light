@@ -141,14 +141,11 @@ function upgrade_release() {
     echo_success "$2 upgraded to $(release_installed_version "$4")"
 }
 
-# release_backup <user> <dir> <suffix> <file>...: as the user, deletes the copies of the last one (<file>.swizzin-*.bak) in
-# <dir>, then copies each <file> there is to <file>.<suffix> (swizzin-<version>.bak). False when a copy fails
+# release_backup <user> <dir> <suffix> <file>...: as the user, copies each <file> there is in <dir> to <file>.<suffix>
+# (swizzin-<version>.bak). False when a copy fails
 function release_backup() {
     local user=$1 dir=$2 suffix=$3 f
     shift 3
-    for f in "$@"; do
-        _as_user "$user" rm -f -- "$dir/$f".swizzin-*.bak
-    done
     for f in "$@"; do
         [[ -f $dir/$f ]] || continue
         _as_user "$user" cp -p "$dir/$f" "$dir/$f.$suffix" || return 1
@@ -181,10 +178,11 @@ function _release_swap_undo() {
 }
 
 # release_swap <name> <unit> <dir> <version> <old version> <answers> <owner> <data dir> <file>...: puts the build in
-# <dir>.new in place of <dir>; the unit, if it runs, stops for the swap only. When the first <file> (relative to the data
-# dir) exists, each one is first copied as the owner to <file>.swizzin-<old version>.bak, the last copies replaced. The unit
+# <dir>.new in place of <dir>; the unit, if it runs or crashes, stops for the swap only. When the first <file> (relative to the data
+# dir) exists, each one is first copied as the owner to <file>.swizzin-<old version>.bak. The unit
 # then starts again and must pass the function <answers>, else the previous build and the copies are put back, and must answer
-# again. Exits on failure, the previous build left in place or put back. For a release with units of its own, the caller sets
+# again. The older copies go once it does: an app that crashes may have damaged data, and they the last good ones. Exits on
+# failure, the previous build left in place or put back. For a release with units of its own, the caller sets
 # release_units to a function run before each start: with new for the new build, with old for the previous one
 function release_swap() {
     local name=$1 unit=$2 dir=$3 version=$4 old_version=$5 answers=$6 user=$7 datadir=$8 backup='' failed='' active='' copied='' f
@@ -194,7 +192,7 @@ function release_swap() {
     # a lost SSH session or a Ctrl-C would leave the app stopped, between two versions
     trap '' INT HUP TERM
     # stopped by a swap that was killed: started again, and checked, as if it ran
-    if systemctl -q is-active "$unit" || [[ $(swizdb get "release-swap/$unit" 2> /dev/null) == stopped ]]; then
+    if unit_wanted "$unit" || [[ $(swizdb get "release-swap/$unit" 2> /dev/null) == stopped ]]; then
         active=1
         swizdb set "release-swap/$unit" stopped
         systemctl stop "$unit"
@@ -258,6 +256,10 @@ function release_swap() {
             fi
             exit 1
         fi
+        # without a copy of this time, the older ones stay
+        [[ -z $backup ]] || for f in "$@"; do
+            _as_user "$user" find "$datadir" -maxdepth 1 -name "$f.swizzin-*.bak" ! -name "$f.$backup" -delete >> "$log" 2>&1
+        done
     fi
     rm -rf "${dir}.old"
     trap - INT HUP TERM

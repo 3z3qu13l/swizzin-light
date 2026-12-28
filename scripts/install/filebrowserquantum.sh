@@ -12,8 +12,9 @@
 
 user=$(_get_master_username)
 confdir="/home/${user}/.config/filebrowserquantum"
-# left running by an install that failed, it would hold its own port
+# left running by an install that failed, it would hold its own port, and be started before its settings are written
 systemctl stop filebrowserquantum >> "$log" 2>&1
+systemctl reset-failed filebrowserquantum >> "$log" 2>&1
 # the port of the settings box remove kept, if any
 port=$(port_again "$(yaml_port "$confdir/config.yaml")" 10001 32001)
 

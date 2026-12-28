@@ -125,6 +125,14 @@ function units_running() {
     return 0
 }
 
+# unit_wanted <unit>: true when it runs, or crashes: it waits for its next try (activating), or systemd gave up (failed). False for
+# one the admin stopped, even when systemd had to kill it because it took too long
+function unit_wanted() {
+    local state
+    state=$(systemctl is-active "$1")
+    [[ $state =~ ^activ ]] || [[ $state == failed && $(systemctl show -p Result --value "$1") != timeout ]]
+}
+
 # units_stay_up <unit>...: called right after they were started, prints those that do not stay up: stopped, or restarted
 # by systemd, 15 seconds later (a unit that crashes at once waits up to 10 seconds between two tries)
 function units_stay_up() {
@@ -137,7 +145,7 @@ function units_stay_up() {
 }
 
 # restart_checked <what> <unit>...: restarts the units after an upgrade of <what> and fails, naming them, when some do not
-# stay up. The caller gives those that ran before (units_running): one the admin stopped stays stopped
+# stay up. The caller gives those that ran before (units_running, unit_wanted): one the admin stopped stays stopped
 function restart_checked() {
     local app=$1 down
     shift

@@ -27,6 +27,7 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 - An install of nginx fails when nginx refuses its config or does not start, and one of Jellyfin when it cannot be kept on 127.0.0.1. `box test` checks that the apps listen there only.
 - rTorrent and qBittorrent get 5 minutes to stop, not 90 seconds, and rTorrent the sandbox of ruTorrent.
 - `box remove qbittorrent` deletes the list of torrents when asked to.
+- An upgrade checks an app that crashes in a loop, and puts the former version back when the new one does not answer either and there is a copy of its data: it was taken for one the admin stopped, replaced unchecked and reported as upgraded. The older copies of the data go only once the new version answered. rTorrent and qBittorrent are checked too.
 - An upgrade put back also gets its own swizdash units, and never loses a file whose copy is gone. It deletes only swizzin's copies of the data, now named `<file>.swizzin-<version>.bak`.
 - Kept settings that cannot be read whole are copied aside, never written in part.
 - A third-party apt repository is tried before it is put in place, and its packages alone are read.
