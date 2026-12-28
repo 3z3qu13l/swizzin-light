@@ -5,10 +5,12 @@
 # shellcheck source=tests/bash/lib.sh
 . /etc/swizzin/tests/bash/lib.sh
 
-# a unit "app" whose state is a file, as release_swap runs in subshells here
+# a unit "app" whose state is a file, as release_swap runs in subshells here: active, or $crashed when it is no longer, for $result
+crashed=inactive result=exit-code
 systemctl() {
     case "$*" in
-    *is-active*) [[ -f /root/active ]] ;;
+    *is-active*) if [[ -f /root/active ]]; then echo active; else echo "$crashed" && return 3; fi ;;
+    show*) echo "$result" ;;
     start*) touch /root/active ;;
     stop*) rm -f /root/active ;;
     *) ;;
@@ -68,6 +70,28 @@ setup new
 rm /root/active
 check_rc "an app that was stopped" 0 eval '(swap)'
 check "stays stopped" "new data:old stopped left:" "$(state)"
+
+for crashed in activating failed; do
+    setup new
+    rm /root/active
+    check_rc "an app that is $crashed" 0 eval '(swap)'
+    check "is started and checked" "new data:new running left:" "$(state)"
+    setup new broken
+    rm /root/active
+    check_rc "$crashed, and the new release does not answer" 1 eval '(swap)'
+    check "the old one is back" "old data:old running left:" "$(state)"
+done
+setup new
+rm /root/active
+result=timeout
+check_rc "one the admin stopped, killed as it took too long" 0 eval '(swap)'
+check "stays stopped too" "new data:old stopped left:" "$(state)"
+crashed=inactive result=exit-code
+
+setup new broken
+_as_user master1 touch "$data/app.db.swizzin-0.bak"
+check_rc "a release that does not answer, over data maybe damaged" 1 eval '(swap)'
+check "leaves the older copy" "app.db.swizzin-0.bak app.db.swizzin-1.bak" "$(cd "$data" && echo ./*.bak | sed 's|\./||g')"
 
 setup new
 # a data folder its owner cannot write in

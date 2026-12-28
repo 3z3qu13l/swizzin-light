@@ -20,7 +20,7 @@ swizdash_release="https://github.com/3z3qu13l/swizzin-dashboard/releases/downloa
 # may be too old, or sit in root's home, out of the service's reach, and change with nvm.
 swizdash_node="/usr/bin/node"
 
-# Installs the pinned release in $swizdash_dir (release_swap): when swizdash runs, it starts again on the new release,
+# Installs the pinned release in $swizdash_dir (release_swap): when swizdash runs or crashes, it starts again on the new release,
 # which must answer, else the previous release and its usage history are put back. SWIZDASH_ARCHIVE installs a local
 # archive instead.
 function swizdash_download() {

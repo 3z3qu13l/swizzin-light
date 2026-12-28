@@ -24,7 +24,9 @@ done
 # the build leaves the installed rTorrent alone: one that restarts meanwhile, or after a failed build, still finds it
 build_rtorrent
 # after the build, which takes minutes: one started meanwhile gets the new version too
-mapfile -t running < <(units_running "rtorrent@$(_get_master_username)")
+unit=rtorrent@$(_get_master_username)
+running=()
+if unit_wanted "$unit"; then running=("$unit"); fi
 
 # from here until the new rTorrent is installed, put the previous one back if the upgrade stops
 restore_old_rtorrent() {

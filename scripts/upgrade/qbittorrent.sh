@@ -14,6 +14,8 @@
 
 qbittorrent_build
 # restarted below: also one started during the build
-mapfile -t running < <(units_running "qbittorrent@$(_get_master_username)")
+unit=qbittorrent@$(_get_master_username)
+running=()
+if unit_wanted "$unit"; then running=("$unit"); fi
 restart_checked qBittorrent "${running[@]}" || exit 1
 echo_success "qBittorrent upgraded"

@@ -28,6 +28,9 @@ mkdir -p /var/log/swizdash/jobs
 chown root:swizdash /var/log/swizdash /var/log/swizdash/jobs
 chmod 0750 /var/log/swizdash /var/log/swizdash/jobs
 
+# left by an install that failed, they would be started before their settings are written
+systemctl stop swizdash.socket swizdash >> "$log" 2>&1
+systemctl reset-failed swizdash.socket swizdash >> "$log" 2>&1
 swizdash_download
 
 echo_progress_start "Configuring swizdash"
