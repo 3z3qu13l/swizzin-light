@@ -75,11 +75,23 @@ function fbq_set_password() {
         echo "FileBrowser Quantum refuses a password that starts or ends with a space" >> "$log"
         return 1
     fi
-    # the CLI creates the database on its first run, with an admin: given this password, it generates none
-    printf '%s' "$pass" | FILEBROWSER_ADMIN_PASSWORD="$pass" runuser -u "$user" -- "$fbq_bin" -c "$(_fbq_config)" user set "$user" -a --password >> "$log" 2>&1
+    # the CLI creates the database on its first run, with an admin: given a password, it does not show one it makes. Never the
+    # real one, which goes on stdin: the user's other apps can read the environment of their processes
+    printf '%s' "$pass" | FILEBROWSER_ADMIN_PASSWORD=$(openssl rand -hex 16) runuser -u "$user" -- "$fbq_bin" -c "$(_fbq_config)" user set "$user" -a --password >> "$log" 2>&1
 }
 
-# filebrowserquantum_chpasswd <user> <password>: box chpasswd: the server holds its database
+# filebrowserquantum_chpasswd <user> <password>: box chpasswd: the server holds its database. Fails, with a warning, when it
+# keeps the old password
 function filebrowserquantum_chpasswd() {
-    while_stopped filebrowserquantum fbq_set_password "$1" "$2" || echo_warn "FileBrowser Quantum refused the password (see $log)"
+    while_stopped filebrowserquantum fbq_set_password "$1" "$2" && return 0
+    echo_warn "FileBrowser Quantum refused the password (see $log)"
+    return 1
+}
+
+# filebrowserquantum_unit: prints its unit. Needs sources/functions/units
+function filebrowserquantum_unit() {
+    local config
+    config=$(_fbq_config)
+    unit_text "$(_get_master_username)" "FileBrowser Quantum, web file manager" "${fbq_bin} -c ${config}" \
+        UMask=002 "WorkingDirectory=${config%/*}" TimeoutStopSec=20
 }

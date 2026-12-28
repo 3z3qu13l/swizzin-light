@@ -17,7 +17,7 @@ function php_service_version() {
 }
 
 # php_fpm_settings <version>: sets swizzin's php.ini values (upload sizes, memory, OPcache) and the pool of PHP <version>
-# (env[PATH], a socket for nginx's account and not its group, in which an admin may have put users), where they still have
+# (a socket for nginx's account and not its group, in which an admin may have put users), where they still have
 # the distribution's default; true when it changed a file
 function php_fpm_settings() {
     local ini=/etc/php/$1/fpm/php.ini pool=/etc/php/$1/fpm/pool.d/www.conf
@@ -27,10 +27,22 @@ function php_fpm_settings() {
         -e "s/^memory_limit = 128M/memory_limit = 768M/"
         -e "s/;cgi.fix_pathinfo=1/cgi.fix_pathinfo=0/"
         -e "s/;opcache.revalidate_freq=2/opcache.revalidate_freq=240/")
-    local pool_edits=(-e "s/;env\[PATH\]/env[PATH]/g" -e "s/^listen\.group = www-data$/listen.group = root/")
+    local pool_edits=(-e "s/^listen\.group = www-data$/listen.group = root/")
     if sed "${edits[@]}" "$ini" 2> /dev/null | cmp -s - "$ini" && sed "${pool_edits[@]}" "$pool" 2> /dev/null | cmp -s - "$pool"; then
         return 1
     fi
     sed -i "${edits[@]}" "$ini"
     sed -i "${pool_edits[@]}" "$pool"
+}
+
+# php_settings: php_fpm_settings and OPcache for each PHP-FPM installed, naming those it changed
+function php_settings() {
+    local ini version
+    for ini in /etc/php/*/fpm/php.ini; do
+        [[ -f $ini ]] || continue
+        version=${ini#/etc/php/}
+        version=${version%%/*}
+        ! php_fpm_settings "$version" || echo_info "Updated the config of PHP $version"
+        [[ ! -f /etc/php/$version/mods-available/opcache.ini ]] || phpenmod -v "$version" opcache
+    done
 }

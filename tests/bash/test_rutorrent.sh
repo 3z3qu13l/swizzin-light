@@ -61,6 +61,11 @@ check_rc "nothing to do the next time" 1 rutorrent_nginx_needed
 _rutorrent_nginx_write >/dev/null
 check "the same conf again" "$before" "$(cat "$rutorrent_nginx_conf")"
 
+: >"$rutorrent_nginx_conf"
+check_rc "a conf a full disk left empty" 0 rutorrent_nginx_needed
+_rutorrent_nginx_write >/dev/null
+check "is written again, and no copy kept" "$(_rutorrent_nginx_conf) no" "$(cat "$rutorrent_nginx_conf") $([[ -e $rutorrent_nginx_conf.bak ]] && echo yes || echo no)"
+
 # a profile box remove kept, whose number another account has now
 rm -rf "$me"
 mkdir -p "$me/settings" /srv/system
@@ -91,6 +96,8 @@ install_again() (
         eval "$f() { :; }"
     done
     rutorrent_geoip_wanted() { false; }
+    check_installed() { false; }
+    get_candidate_version() { [[ -n $no_rar ]] || echo 7.01; }
     rutorrent_install
 )
 for kept in /srv/kept /root/kept; do
@@ -110,6 +117,11 @@ for kept in /srv/kept /root/kept; do
     check_rc "an install that cannot put it back fails" 1 _rutorrent_take_back
     unset -f mv
     check "and leaves it" kept "$(cat "$kept/master1/settings/file")"
+
+    no_rar=1
+    check_rc "an install without rar in apt fails" 1 install_again
+    check "and leaves it too" kept "$(cat "$kept/master1/settings/file")"
+    no_rar=
 
     # its clone is already there
     check_rc "the next one puts it back" 0 install_again

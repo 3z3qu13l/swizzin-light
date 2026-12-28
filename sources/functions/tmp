@@ -6,7 +6,7 @@
 # off, and so does tmp_exit when the script ends first (a failed build). Leaves an existing /.swapfile alone. Exits if it
 # cannot be created
 function check_swap_on() {
-    check_ram 4G && return 0
+    awk '/^(MemTotal|SwapTotal):/ {kb += $2} END {exit kb < 4194304}' /proc/meminfo && return 0
     # an admin's own swap file, or one still active: dd would write over it
     if [[ -e /.swapfile ]] || grep -q '^/\.swapfile[[:space:]]' /proc/swaps; then
         echo_warn "/.swapfile already exists: swizzin adds no temporary swap, the build may run out of memory. If an earlier swizzin build left it: swapoff /.swapfile 2>/dev/null; rm -f /.swapfile"

@@ -78,7 +78,7 @@ rm -f "$nginx_restart_dropin"
 nginx_f2b_jail_remove
 rmdir --ignore-fail-on-non-empty "${nginx_restart_dropin%/*}" 2> /dev/null
 systemctl daemon-reload
-rm_if_exists "/srv/fancyindex/flat-theme"
+rm -rf "/srv/fancyindex/flat-theme"
 rmdir --ignore-fail-on-non-empty /srv/fancyindex 2> /dev/null
 
 if [[ -n $hsts_host ]]; then

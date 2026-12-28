@@ -286,11 +286,13 @@ export -f _home_private
 # _rewrite_file <owner> <file> <command...>: rewrites a file of a user through a filter command. The file is read and
 # written as that user, so a link they planted to a system file is never followed as root. Passwords reach awk through
 # the environment, which it reads as-is: a / & \ or " in them is written as typed, and they stay out of the process
-# list. Returns 1, the file left alone, when it is missing, or the filter fails or prints nothing
+# list. Returns 1, the file left alone, when it cannot be read whole, or the filter fails or prints nothing
 function _rewrite_file() {
-    local owner="$1" file="$2" new
+    local owner="$1" file="$2" old new
     shift 2
-    new=$(_as_user "$owner" cat -- "$file" 2>> "$log" | "$@") || return 1
+    # read first: a filter given half of the file would write that half
+    old=$(_as_user "$owner" cat -- "$file" 2>> "$log") || return 1
+    new=$(printf '%s\n' "$old" | "$@") || return 1
     [[ -n $new ]] || return 1
     printf '%s\n' "$new" | _write_user_file "$owner" "$file"
 }
@@ -359,21 +361,6 @@ function _read_owned() {
 }
 export -f _read_owned
 
-# _as_builder <user> <folder> <command...>: runs in that folder, as the user, a command that runs the code of others (npm,
-# pip, gem), without the variables box has: setup.sh --env leaves tokens and passwords in them, which any package could read
-function _as_builder() (
-    local who=$1 var
-    cd "$2" || exit 1
-    shift 2
-    # before runuser, not with env -i after it: what runs as the user can read the variables a process of theirs starts with
-    while read -r var; do
-        [[ $var =~ ^(HOME|PATH|LANG|LANGUAGE|LC_[A-Z]+|TERM|TZ|GIT_HTTP_LOW_SPEED_(LIMIT|TIME)|GIT_TERMINAL_PROMPT|(https?|ftp|all|no)_proxy|(HTTPS?|FTP|ALL|NO)_PROXY)$ ]] ||
-            export -n "${var?}"
-    done < <(compgen -e)
-    runuser -u "$who" -- "$@"
-)
-export -f _as_builder
-
 # _limit_user_commands: from here on, in this script and those it starts, ends what runs as an account (runuser, setpriv)
 # after 60 seconds, or $user_limit where it takes longer: a user could hold root up for good, and box's lock, with a FIFO
 # in place of their file or by stopping their own process. timeout runs as root, out of their reach, and what it ends has
@@ -424,10 +411,10 @@ function _download_listings() {
 export -f _download_listings
 
 # _download_listing_conf <name> <location> <folder>: writes /etc/nginx/apps/<name>.conf, the listing at /<location> of
-# the user's ~/<folder>, when it is missing. Succeeds only when it wrote it. Needs sources/functions/nginx
+# the user's ~/<folder>, when it is missing or when box upgrade nginx writes every conf. Succeeds only when it wrote it.
+# Needs sources/functions/nginx
 function _download_listing_conf() {
-    [[ ! -f /etc/nginx/apps/$1.conf ]] || return 1
-    # \.php($|/), like the default site's PHP location: no PHP file or path after one reaches PHP from a listing
+    [[ ! -f /etc/nginx/apps/$1.conf || -n $SWIZZIN_NGINX_BATCH ]] || return 1
     {
         nginx_bare_redirect "$2"
         cat << DIN
@@ -438,9 +425,6 @@ location /$2 {
   auth_basic "What's the password?";
   auth_basic_user_file /etc/htpasswd;
 
-  location ~* \.php(\$|/) {
-
-  }
   # Files that a browser opens as a document able to run scripts (HTML, XML, SVG...,
   # following nginx's mime.types) are sandboxed: their scripts cannot act as the
   # dashboard. An add_header here replaces the server's, so those are repeated.

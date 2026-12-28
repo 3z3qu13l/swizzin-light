@@ -25,10 +25,7 @@ AFTER = re.compile(r"$|#|export |function |[A-Za-z_]\w* ?\(\)")
 HEREDOC = re.compile(r"<<-?\s*['\"\\]?(\w+)")
 SETTINGS = re.compile(r"\b(?:_write_user_file|tee|cat)\b[^\n|]*\.(?:conf|json|ya?ml|ini|toml|js)\b[^\n]*<<")
 OWNERS = re.compile(r"-exec (?:chown|chgrp)\b[^;]*\{\} \+")
-REPOSITORY = re.compile(
-    r"add-apt-repository\b(?!.*--remove)[^\n]*\bppa:"
-    r"|(?:>|\btee\b|\bcurl -\S*o|\bwget -O)[^\n]*/etc/apt/sources\.list\.d/"
-)
+REPOSITORY = re.compile(r"(?:>|\btee\b|\bcurl -\S*o|\bwget -O)[^\n]*/etc/apt/sources\.list\.d/")
 
 ROLLBACK = {"release_swap", "release_restore"}
 LIMIT = {"nginx_login_limit"}

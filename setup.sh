@@ -44,10 +44,12 @@ touch "$log"
 # Setting up /etc/swizzin
 #shellcheck disable=SC2120
 function _source_setup() {
-    echo -e "...\tInstalling git"                                   # The one true dependency
-    apt-get update -q >> "$log" 2>&1                                # Force update just in case sources were never pulled
-    apt-get install -o DPkg::Lock::Timeout=600 git -y -qq >> "$log" # DO NOT PUT MORE DEPENDENCIES HERE
-    echo -e "\tGit Installed"                                       # All dependencies go to scripts/update/10-dependencies.sh
+    if ! command -v git > /dev/null; then
+        echo -e "...\tInstalling git" # the other dependencies: scripts/update/10-dependencies.sh
+        apt-get update -q >> "$log" 2>&1
+        apt-get install -o DPkg::Lock::Timeout=600 git -y -qq >> "$log"
+        echo -e "\tGit Installed"
+    fi
 
     if [[ "$*" =~ '--local' ]]; then
         RelativeScriptPath=$(dirname "${BASH_SOURCE[0]}")
@@ -239,9 +241,6 @@ _os() {
 
 function _preparation() {
     echo_info "Preparing system"
-    # shellcheck disable=SC2119 # its arguments are optional, none needed here
-    apt_update # Do this because sometimes the system install is so fresh it's got a good stam but it is "empty"
-    # shellcheck disable=SC2119 # its arguments are optional, none needed here
     apt_upgrade
 
     if ! bash /etc/swizzin/scripts/update/10-dependencies.sh; then
@@ -313,7 +312,8 @@ function _choices() {
     whiptail --title "Install Software" --checklist --noitem --separate-output "Choose your apps. nginx is always installed." 17 40 9 "${options[@]}" 2> /root/results || exit 1
 }
 
-# _check_results: queues nginx, which every app is served by, before the apps, and settles apache2, which holds its ports
+# _check_results: queues nginx, which every app is served by, before the apps, and settles apache2, which holds its ports,
+# unless the nginx install can ask
 function _check_results() {
     local queued
     [[ ! -f /install/.nginx.lock ]] || return 0
@@ -321,16 +321,12 @@ function _check_results() {
     printf '%s\n' nginx "$queued" > /root/results
     sed -i '/^nginx$/d' /root/results2 2> /dev/null
     [[ -n $(pidof apache2) ]] || return 0
-    # exported for the nginx install, which asks otherwise. Unattended: disabled, which can be undone
+    # exported for the nginx install. Unattended: disabled, which can be undone
     if [[ -n $apache2 && ! $apache2 =~ ^(purge|disable)$ ]]; then
         echo_warn "apache2 must be purge or disable: \"$apache2\" is read as disable"
         export apache2=disable
     elif [[ -n $apache2 || $unattend == "true" ]]; then
         export apache2=${apache2:-disable}
-    elif (whiptail --title "apache2 conflict" --yesno --yes-button "Purge it!" --no-button "Disable it" "WARNING: The installer has detected that apache2 is already installed. To continue, the installer must either purge apache2 or disable it." 8 78); then
-        export apache2=purge
-    else
-        export apache2=disable
     fi
 }
 
@@ -364,8 +360,8 @@ function _post() {
     if ! grep -q -ow '^export PATH=$PATH:/usr/local/bin/swizzin$' ~/.bashrc; then
         echo "export PATH=\$PATH:/usr/local/bin/swizzin" >> /root/.bashrc
     fi
-    echo "Defaults    secure_path = /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bin/swizzin" > /etc/sudoers.d/secure_path
-    chmod 440 /etc/sudoers.d/secure_path
+    _install_sudoers swizzin-path "Defaults secure_path = /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bin/swizzin" ||
+        echo_warn "Could not write /etc/sudoers.d/swizzin-path: sudo box will not find box, use sudo /usr/local/bin/swizzin/box"
 
     if [[ $install_failed == true ]]; then
         echo_warn "Swizzin is installed, but some apps are not: see the errors above, then box install <app> to retry"

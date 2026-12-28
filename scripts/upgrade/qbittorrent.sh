@@ -9,8 +9,8 @@
 . /etc/swizzin/sources/functions/libtorrent
 #shellcheck source=sources/functions/utils
 . /etc/swizzin/sources/functions/utils
-#shellcheck source=sources/functions/fpm
-. /etc/swizzin/sources/functions/fpm
+#shellcheck source=sources/functions/build
+. /etc/swizzin/sources/functions/build
 
 qbittorrent_build
 # restarted below: also one started during the build

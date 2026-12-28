@@ -15,9 +15,31 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 - ruTorrent's nginx config always goes to the user's own PHP and rTorrent.
 - Jellyfin's nginx config includes `snippets/proxy-app.conf` like the other apps: Jellyfin gets the address the browser asked for as `Host`, and uploads have no size limit.
 
+### Fixed
+
+- A `box` interrupted by Ctrl-C or a lost session keeps the lock until what it started ends: two could work on the same app at once. `rtx` and `uninstall` run by hand take it too.
+- `box update` rewrites the services of rTorrent, qBittorrent and FileBrowser Quantum when they changed, and puts the former one back when the new one does not stay up. It fetches before it touches local changes.
+- `box chpasswd` fails, and names them, when qBittorrent or FileBrowser Quantum keeps the old password. Jellyfin's is still changed in its own settings.
+- FileBrowser Quantum's password no longer goes through the environment of a process of the user's, which their other apps can read.
+- The rule of an app's local port is in place before nginx sends anything there, and comes from nginx's conf: an app could claim the port of another in its settings. Jellyfin never gets the site password a browser sends by habit.
+- vsftpd has its config before its package, and its ban before its first start.
+- The apps that run as the user no longer reach their systemd session, which could run a command out of the sandbox.
+- An install of nginx fails when nginx refuses its config or does not start, and one of Jellyfin when it cannot be kept on 127.0.0.1. `box test` checks that the apps listen there only.
+- rTorrent and qBittorrent get 5 minutes to stop, not 90 seconds, and rTorrent the sandbox of ruTorrent.
+- `box remove qbittorrent` deletes the list of torrents when asked to.
+- An upgrade put back also gets its own swizdash units, and never loses a file whose copy is gone. It deletes only swizzin's copies of the data, now named `<file>.swizzin-<version>.bak`.
+- Kept settings that cannot be read whole are copied aside, never written in part.
+- A third-party apt repository is tried before it is put in place, and its packages alone are read.
+- `box status` shows the version of every app, and a newer one of FileBrowser Quantum and ruTorrent.
+- ruTorrent is not marked installed when ffmpeg could not be, and non-free is enabled on any Debian mirror.
+- `box upgrade nginx` fails when an app's config is refused, and rewrites the download listings in place, and `box update` repairs an empty ruTorrent conf.
+- ruTorrent's country database is downloaded as the user, once a week, not as root every day.
+- The sudo path of `box` is in `/etc/sudoers.d/swizzin-path`, no longer `secure_path`.
+
 ### Removed
 
 - The other 60 apps, with `box adduser`, `box deluser`, the disk quotas (`setdisk`) and one instance per user.
 - Ubuntu and arm64.
 - ruTorrent's public share links (`filemanager-share`): share with FileBrowser Quantum.
+- fpm and its Ruby gems: `dpkg-deb` packages the builds.
 - The steps that repaired servers set up by older versions.

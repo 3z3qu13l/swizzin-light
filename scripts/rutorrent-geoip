@@ -1,6 +1,6 @@
 #!/bin/bash
 # Downloads DB-IP's free IP to City Lite database (CC BY 4.0, https://db-ip.com) for ruTorrent's geoip
-# plugin. Run every day by swizzin-rutorrent-geoip.timer: it downloads only when the month changed, and
+# plugin. Run every week, as the user, by swizzin-rutorrent-geoip.timer: it downloads only when the month changed, and
 # keeps the previous database when the download fails.
 set -o pipefail
 dir=/var/lib/swizzin-geoip

@@ -34,6 +34,8 @@ An empty cell: the command does nothing special there. A `—` cell: the command
 - The local ports: `nft list table inet swizzin_local` holds qBittorrent's, FileBrowser Quantum's and Jellyfin's; `runuser -u nobody -- curl http://127.0.0.1:<qBittorrent's port>/` gets "Connection refused", also after a reboot.
 - `box media-access jellyfin <folder>`: Jellyfin reads the folder and what is added to it, not the rest of the home.
 - `box fix-downloads <user>` after an `mv` into `~/torrents/rtorrent`, ruTorrent installed: the file opens at `/rtorrent.downloads/`.
+- A Ctrl-C during `box upgrade filebrowserquantum`, then another `box`: it waits, and names what still runs.
+- `box update` with an app's unit changed by hand: written again, the app restarted.
 - `box uninstall`: nothing left but the user, their home and what the command lists.
 
 Update this page in the same pull request as a change that makes a cell or a note wrong.

@@ -10,10 +10,16 @@ rutorrent_nginx_conf=/etc/nginx/apps/rutorrent.conf
 rutorrent_maps=/etc/nginx/conf.d/swizzin.rutorrent-referer.conf
 RUTORRENT_GEOIP_DB=/var/lib/swizzin-geoip/dbip-city-lite.mmdb
 RUTORRENT_GEOIP_BIN=/usr/local/sbin/swizzin-rutorrent-geoip
+rutorrent_geoip_unit=/etc/systemd/system/swizzin-rutorrent-geoip
 
 # rutorrent_install: clones the latest ruTorrent release with its plugins and themes, and puts back the settings box remove
 # kept. Exits when it cannot
 function rutorrent_install() {
+    # for the file manager's archives (scripts/update/10-dependencies.sh)
+    if ! check_installed rar && [[ -z $(get_candidate_version rar) ]]; then
+        echo_error "ruTorrent needs rar, from Debian's non-free component, which apt does not have: add non-free after main in /etc/apt, then run box install rutorrent again"
+        exit 1
+    fi
     # php-sqlite3: the geoip plugin keeps the comments users write on peers in an SQLite file
     apt_install sox p7zip-full zip unzip php-bcmath php-sqlite3
 
@@ -426,9 +432,10 @@ EOF
 }
 
 # _rutorrent_nginx_wanted: prints that conf with the access rules an admin added to the present one (allow, deny,
-# satisfy, include, another password file): without them ruTorrent would be open to more people
+# satisfy, include, another password file): without them ruTorrent would be open to more people. An empty one, left by a full
+# disk, counts as missing
 function _rutorrent_nginx_wanted() {
-    if [[ ! -f $rutorrent_nginx_conf ]]; then
+    if [[ ! -s $rutorrent_nginx_conf ]]; then
         _rutorrent_nginx_conf
         return
     fi
@@ -498,7 +505,7 @@ function _rutorrent_nginx_edited() {
 function _rutorrent_nginx_write() {
     local new edited=""
     new=$(_rutorrent_nginx_wanted)
-    if [[ -f $rutorrent_nginx_conf ]]; then
+    if [[ -s $rutorrent_nginx_conf ]]; then
         if [[ -z $SWIZZIN_NGINX_BATCH ]] && ! _rutorrent_nginx_lacks "$new"; then
             new=$(< "$rutorrent_nginx_conf")
         elif _rutorrent_nginx_edited "$new"; then
@@ -535,11 +542,8 @@ function rutorrent_setup() {
 function rutorrent_teardown() {
     local unit
     unit=swizzin-rutorrent@$(_get_master_username)
-    systemctl disable -q --now "${unit}.socket" >> "$log" 2>&1
-    systemctl stop -q "${unit}.service" >> "$log" 2>&1
-    systemctl reset-failed "${unit}.service" "${unit}.socket" 2> /dev/null
-    rm -f "$rutorrent_unit".{socket,service} "$rutorrent_php_conf" "$rutorrent_logrotate"
-    systemctl daemon-reload
+    remove_unit "${unit}.socket" "$unit"
+    rm -f "$rutorrent_php_conf" "$rutorrent_logrotate"
     _download_listing_drop rindex torrents/rtorrent
     nginx_app_remove rutorrent "$rutorrent_nginx_conf"{,.bak} "$rutorrent_maps"
     rutorrent_geoip_remove
@@ -614,14 +618,10 @@ function rutorrent_fm_escape() {
     patch -d "$2" -p1 -f --no-backup-if-mismatch < "/etc/swizzin/sources/patches/rutorrent/$1-escape.patch" >> "$log" 2>&1
 }
 
-# ruTorrent's geoip plugin reads DB-IP's free IP to City Lite database (CC BY 4.0), which
-# scripts/rutorrent-geoip downloads now and swizzin-rutorrent-geoip.timer keeps up to date, and the
-# geoip-dbip plugin (sources/vendor) credits DB-IP as its licence asks
-function rutorrent_geoip_setup() {
-    systemctl stop swizzin-rutorrent-geoip.service 2> /dev/null
-    # a copy outside /etc/swizzin, which can link under /root: the unit can then hide every home
-    install -o root -g root -m 0755 /etc/swizzin/scripts/rutorrent-geoip "$RUTORRENT_GEOIP_BIN"
-    cat > /etc/systemd/system/swizzin-rutorrent-geoip.service << GEO
+# ruTorrent's geoip plugin reads DB-IP's free IP to City Lite database (CC BY 4.0), which scripts/rutorrent-geoip downloads as
+# the master, who runs ruTorrent, and swizzin-rutorrent-geoip.timer keeps up to date
+function _rutorrent_geoip_service() {
+    cat << GEO
 [Unit]
 Description=Download DB-IP's IP to City Lite database for ruTorrent
 Wants=network-online.target
@@ -629,6 +629,7 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+User=$(_get_master_username)
 ExecStart=$RUTORRENT_GEOIP_BIN
 StateDirectory=swizzin-geoip
 ProtectSystem=strict
@@ -637,23 +638,42 @@ PrivateTmp=yes
 NoNewPrivileges=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 GEO
-    cat > /etc/systemd/system/swizzin-rutorrent-geoip.timer << 'GEO'
+}
+
+function _rutorrent_geoip_timer() {
+    cat << 'GEO'
 [Unit]
-Description=Daily check for DB-IP's monthly database for ruTorrent
+Description=Weekly check for DB-IP's monthly database for ruTorrent
 
 [Timer]
-OnCalendar=daily
-RandomizedDelaySec=6h
+OnCalendar=weekly
+RandomizedDelaySec=1d
 Persistent=true
 
 [Install]
 WantedBy=timers.target
 GEO
-    systemctl daemon-reload
-    systemctl enable -q --now swizzin-rutorrent-geoip.timer
-    systemctl start swizzin-rutorrent-geoip.service ||
-        echo_warn "Could not download DB-IP's database: ruTorrent shows no countries until the next try, within a day"
-    _rutorrent_vendor_plugin geoip-dbip
+}
+
+# rutorrent_geoip_setup: writes these units and their script, downloads the database when one of them changed or when it is
+# missing, and installs the geoip-dbip plugin (sources/vendor), which credits DB-IP as its licence asks, when it is missing
+function rutorrent_geoip_setup() {
+    local written=()
+    # a copy outside /etc/swizzin, which can link under /root: the unit can then hide every home
+    _rutorrent_write "$RUTORRENT_GEOIP_BIN" "$(< /etc/swizzin/scripts/rutorrent-geoip)"
+    chmod 755 "$RUTORRENT_GEOIP_BIN"
+    _rutorrent_write "$rutorrent_geoip_unit.service" "$(_rutorrent_geoip_service)"
+    _rutorrent_write "$rutorrent_geoip_unit.timer" "$(_rutorrent_geoip_timer)"
+    if ((${#written[@]})); then
+        systemctl daemon-reload
+        systemctl enable -q "${rutorrent_geoip_unit##*/}.timer"
+        systemctl restart "${rutorrent_geoip_unit##*/}.timer"
+    fi
+    if ((${#written[@]})) || [[ ! -s $RUTORRENT_GEOIP_DB ]]; then
+        systemctl restart "${rutorrent_geoip_unit##*/}.service" ||
+            echo_warn "Could not download DB-IP's database: ruTorrent shows no countries until the next try, at the next box update or within a week"
+    fi
+    [[ -d /srv/rutorrent/plugins/geoip-dbip ]] || _rutorrent_vendor_plugin geoip-dbip
 }
 
 # True when ruTorrent's geoip plugin is installed and reads swizzin's database, not one the admin set up
@@ -663,10 +683,8 @@ function rutorrent_geoip_wanted() {
 
 # Undoes rutorrent_geoip_setup: box remove rutorrent, and box rtx when the geoip plugin is removed
 function rutorrent_geoip_remove() {
-    systemctl disable -q --now swizzin-rutorrent-geoip.timer 2> /dev/null
-    systemctl stop swizzin-rutorrent-geoip.service 2> /dev/null
-    rm -f /etc/systemd/system/swizzin-rutorrent-geoip.service /etc/systemd/system/swizzin-rutorrent-geoip.timer "$RUTORRENT_GEOIP_BIN"
-    systemctl daemon-reload
+    remove_unit "${rutorrent_geoip_unit##*/}.timer" "${rutorrent_geoip_unit##*/}"
+    rm -f "$RUTORRENT_GEOIP_BIN"
     rm -rf /var/lib/swizzin-geoip /srv/rutorrent/plugins/geoip-dbip
 }
 

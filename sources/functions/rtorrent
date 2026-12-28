@@ -1,10 +1,10 @@
 #!/bin/bash
-# rTorrent: libtorrent and rTorrent builds, its port range, its socket's ACL
+# rTorrent: libtorrent and rTorrent builds, its unit, its port range, its socket's ACL
 
 #shellcheck source=sources/functions/utils
 . /etc/swizzin/sources/functions/utils
-#shellcheck source=sources/functions/fpm
-. /etc/swizzin/sources/functions/fpm
+#shellcheck source=sources/functions/build
+. /etc/swizzin/sources/functions/build
 
 # The rTorrent release swizzin builds, and the libtorrent of the same version, with the sha256 of their GitHub source
 # archives: root builds and installs them (CONTRIBUTING, "Updating pinned build sources")
@@ -27,11 +27,47 @@ function rtorrent_port_range() {
     return 1
 }
 
+# rtorrent_unit: prints its unit.
+# ExecStop: SIGINT is rTorrent's clean shutdown on every version (stopped announces, session saved), then it waits for it to
+# exit before systemd sends SIGTERM to what is left of the unit. Not screen quit: it hangs up rTorrent and returns at once.
+# Matched on its user and command line: libtorrent renames the process (rtorrent-main), and MainPID is
+# unknown when the unit started next to a left-over rTorrent. Minutes with thousands of torrents or on a slow disk: killed
+# before the end, it checks them all again.
+# Restart: screen exits 0 when rTorrent dies, so systemd sees a clean stop and on-failure never fires: always, with a start
+# limit for a crash loop. systemctl stop never triggers it; quitting rTorrent from its screen does
+function rtorrent_unit() {
+    cat << EOF
+# Written by swizzin, again by box update: your changes go in a drop-in (systemctl edit)
+[Unit]
+Description=rTorrent
+After=network.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=forking
+User=%i
+$(unit_sandbox full)
+# after unit_sandbox, which sets it: ruTorrent reads in /tmp what the commands it runs through rTorrent leave there
+PrivateTmp=no
+$(unit_hide_keys %i)
+ExecStartPre=-/bin/rm -f /home/%i/.sessions/rtorrent.lock
+ExecStart=/usr/bin/screen -d -m -fa -S rtorrent /usr/bin/rtorrent
+ExecStop=/bin/sh -c 'pkill -INT -u %i -f ^/usr/bin/rtorrent; while pgrep -u %i -f ^/usr/bin/rtorrent > /dev/null; do sleep 1; done'
+TimeoutStopSec=300
+Restart=always
+RestartSec=10
+WorkingDirectory=/home/%i/
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
 # depends_rtorrent: installs what rTorrent runs and is built with
 function depends_rtorrent() {
     apt_install screen zip unzip build-essential automake libtool pkg-config autoconf-archive \
         libssl-dev zlib1g-dev libcurl4-openssl-dev libncurses-dev curl mediainfo mktorrent
-    install_fpm
 }
 
 # build_rtorrent: builds libtorrent and rTorrent $rtorrent_version and packages them in /root/dist. The installed ones stay until
@@ -62,7 +98,7 @@ function install_rtorrent() {
     ldconfig >> "$log" 2>&1
     echo_progress_done
     # the distribution's library, of the same version as the build's, would be loaded before it. In a subshell: apt can exit
-    (remove_rtorrent 'libtorrent[0-9]*') || echo_warn "Could not remove the distribution's libtorrent (see $log), which rTorrent no longer uses: apt remove it"
+    (apt_remove_installed 'libtorrent[0-9]*') || echo_warn "Could not remove the distribution's libtorrent (see $log), which rTorrent no longer uses: apt remove it"
 }
 
 # _rakshasa_build <libtorrent|rtorrent> <package> <sha256> <configure option>...: downloads that project at $rtorrent_version,
@@ -97,33 +133,18 @@ function _rakshasa_build() {
     echo_progress_done
 }
 
-# remove_rtorrent [<package or pattern>...]: removes the installed rTorrent packages: swizzin's builds, or the ones given. Only installed ones: apt stops on a package it does not know
-# (libtorrent-rakshasa is in no repository)
-function remove_rtorrent() {
-    local pkgs
-    (($#)) || set -- rtorrent libtorrent-rakshasa
-    mapfile -t pkgs < <(dpkg-query -W -f='${db:Status-Status} ${Package}\n' "$@" 2> /dev/null | awk '$1 == "installed" {print $2}')
-    ((${#pkgs[@]})) || return 0
-    apt_remove "${pkgs[@]}"
-}
-
 # rtorrent_socket_acl <user>: rTorrent runs any command its socket is sent, as its user: only they reach it, their ruTorrent
 # included, which runs as them. Named entries on /run/<user>, kept by tmpfiles at boot, whose default entries the socket
 # recreated at each start inherits. Root, who reaches it anyway, has one: the g+w rTorrent gives the socket at each start
-# (.rtorrent.rc) then only widens the mask, never the user's group. As the user: they could have swapped the socket for a link
+# (.rtorrent.rc) then only widens the mask, never the user's group
 function rtorrent_socket_acl() {
-    local u=$1 line f s=/run/${1}/.rtorrent.sock
+    local u=$1 line f
     f=$(_user_tmpfiles "$u")
     line="a+ /run/${u} - - - - u:root:x,d:u:root:rw"
-    [[ -f $f ]] || echo "D /run/${u} 0750 ${u} ${u} -" > "$f"
     if ! grep -qxF "$line" "$f"; then
         # tmpfiles takes one line per path and kind
         sed -i "\|^a+ /run/${u} |d" "$f"
         echo "$line" >> "$f"
     fi
     systemd-tmpfiles --create "$f" >> "$log" 2>&1
-    (
-        cd / || exit
-        if [[ -S $s ]]; then runuser -u "$u" -- setfacl -P -m "g::r-x,u:root:rw" "$s"; fi
-    ) >> "$log" 2>&1
 }

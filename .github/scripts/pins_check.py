@@ -126,16 +126,6 @@ def main() -> int:
         "https://github.com/acmesh-official/acme.sh/releases",
     )
 
-    fpm = http_json("https://rubygems.org/api/v1/versions/fpm/latest.json")
-    assert isinstance(fpm, dict)
-    behind(
-        "fpm",
-        pinned("sources/functions/fpm", "fpm_version"),
-        str(fpm["version"]),
-        "fpm_version",
-        "https://rubygems.org/gems/fpm",
-    )
-
     boost = latest_release("boostorg/boost").removeprefix("boost-")
     behind(
         "Boost",

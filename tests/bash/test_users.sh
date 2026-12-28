@@ -60,6 +60,15 @@ _rewrite_file user1 "$home/conf" sed 's/old/new/'
 check "a user's file is rewritten" "new 600 user1" "$(cat "$home/conf") $(stat -c '%a %U' "$home/conf")"
 _rewrite_file user1 "$home/conf" sed d
 check "a filter that prints nothing changes nothing" "new" "$(cat "$home/conf")"
+# read in part, then an error, as on a disk that fails
+_as_user() { if [[ $2 == cat ]]; then echo half && return 1; else (cd / && runuser -u "$1" -- "${@:2}"); fi; }
+check_rc "a file that cannot be read whole" 1 _rewrite_file user1 "$home/conf" cat
+check "is not written" "new" "$(cat "$home/conf")"
+echo "  port: 2" | _keep_user_conf user1 "$home/conf" port >/dev/null
+check "kept settings that cannot be read whole are copied aside" "new" "$(cat "$home/conf.kept")"
+# shellcheck source=sources/functions/users
+. /etc/swizzin/sources/functions/users
+echo "new" | _write_user_file user1 "$home/conf"
 _as_user user1 ln -sf /root/secret "$home/conf"
 _rewrite_file user1 "$home/conf" sed "s/root's/taken/"
 echo "taken" | _write_user_file user1 "$home/conf"

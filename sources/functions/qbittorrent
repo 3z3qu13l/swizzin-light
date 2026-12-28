@@ -63,11 +63,20 @@ function _qbittorrent_crossbuild() {
     echo_progress_done "${pkg} ${version} installed"
 }
 
-function build_libtorrent_qbittorrent() {
-    tmp_exec
-    booststrap
-    apt_install libssl-dev
+# _cmake_build <name> <temp folder> <cmake option>...: configures, builds and installs the source in the current folder. Exits
+# on failure
+function _cmake_build() {
+    local name=$1 tmp=$2
+    shift 2
+    # shellcheck disable=SC2154 # build_jobs is set by build_prepare (sources/functions/utils)
+    { cmake -Wno-dev -Wno-deprecated -G Ninja -B build -D CMAKE_CXX_STANDARD="${stdcver//[^0-9]/}" \
+        -D CMAKE_CXX_FLAGS="$CXXFLAGS" -D CMAKE_C_FLAGS="$CFLAGS" "$@" &&
+        TMPDIR=$tmp cmake --build build --parallel "$build_jobs" && cmake --install build; } >> "$log" 2>&1 && return 0
+    echo_error "The cmake build of ${name} did not complete successfully, see $log"
+    exit 1
+}
 
+function build_libtorrent_qbittorrent() {
     libtorrent_clone
 
     # shellcheck disable=SC2154 # libtorrent_tmp is set by libtorrent_clone (sources/functions/libtorrent)
@@ -75,28 +84,9 @@ function build_libtorrent_qbittorrent() {
     # shellcheck disable=SC2154 # libtorrent_branch is set by libtorrent_set_branch (sources/functions/libtorrent)
     apply_root_patch "libtorrent-${libtorrent_branch}.patch" libtorrent
     VERSION=$(grep -oP "VERSION\ = \K\d\.\d\.\d+" Jamfile)
-    apt_install cmake ninja-build
 
-    PATH=/opt/local/bin:${PATH} cmake -Wno-dev -Wno-deprecated -G Ninja -B build \
-        -D CMAKE_BUILD_TYPE="Release" \
-        -D CMAKE_CXX_STANDARD="${stdcver//[^0-9]/}" \
-        -D BOOST_INCLUDEDIR="/opt/boost_${BOOST_VERSION}" \
-        -D BUILD_SHARED_LIBS=OFF \
-        -D CMAKE_CXX_FLAGS="${CXXFLAGS}" \
-        -D CMAKE_C_FLAGS="${CFLAGS}" \
-        -D CMAKE_INSTALL_PREFIX="$libtorrent_tmp/dist/usr/local" >> "${log}" 2>&1 || {
-        echo_error "The cmake build of libtorrent did not complete successfully"
-        exit 1
-    }
-    # shellcheck disable=SC2154 # build_jobs is set by build_prepare (sources/functions/utils)
-    TMPDIR=$libtorrent_tmp PATH=/opt/local/bin:${PATH} cmake --build build --parallel "$build_jobs" >> "${log}" 2>&1 || {
-        echo_error "The cmake build of libtorrent did not complete successfully"
-        exit 1
-    }
-    PATH=/opt/local/bin:${PATH} cmake --install build >> "${log}" 2>&1 || {
-        echo_error "The cmake install of libtorrent did not complete successfully"
-        exit 1
-    }
+    _cmake_build libtorrent "$libtorrent_tmp" -D CMAKE_BUILD_TYPE=Release -D BOOST_INCLUDEDIR="$BOOST_INCLUDEDIR" \
+        -D BUILD_SHARED_LIBS=OFF -D CMAKE_INSTALL_PREFIX="$libtorrent_tmp/dist/usr/local"
     #Fix pkgconfig paths/quirks
     sed -i "s|$libtorrent_tmp/dist||g" "$libtorrent_tmp/dist/usr/local/lib/pkgconfig/libtorrent-rasterbar.pc"
     sed -i 's|-ltorrent-rasterbar|-l:libtorrent-rasterbar.a|g' "$libtorrent_tmp/dist/usr/local/lib/pkgconfig/libtorrent-rasterbar.pc"
@@ -108,7 +98,6 @@ function build_libtorrent_qbittorrent() {
 }
 
 function build_qbittorrent() {
-    tmp_exec
     VERSION=$qbittorrent_version
     OS_DEPS=(libdouble-conversion3 libdouble-conversion-dev libmd4c0 libmd4c-dev libmd4c-html0 libmd4c-html0-dev)
     LIST=(build-essential pkg-config git zlib1g-dev libssl-dev libgeoip-dev python3 'libstdc++-*-dev' libicu-dev libiconv-hook-dev)
@@ -122,33 +111,13 @@ function build_qbittorrent() {
     release_fetch "qBittorrent ${VERSION}" "https://github.com/qbittorrent/qBittorrent/archive/release-${VERSION}.tar.gz" \
         "$qbittorrent_tmp/release.tar.gz" "$qbittorrent_sha256"
     echo_progress_start "Building qBittorrent"
-    tar -xvf "$qbittorrent_tmp/release.tar.gz" -C "$qbittorrent_tmp/src" --strip-components=1 --no-same-owner >> "$log" 2>&1
+    tar -xf "$qbittorrent_tmp/release.tar.gz" -C "$qbittorrent_tmp/src" --strip-components=1 --no-same-owner >> "$log" 2>&1
     rm -f "$qbittorrent_tmp/release.tar.gz"
 
     cd "$qbittorrent_tmp/src" || exit 1
     tag=" static with ${stdcver} O3"
-    # boost variables, also when the libtorrent build was skipped
-    booststrap
-    PATH=/opt/local/bin:${PATH} cmake -Wno-dev -Wno-deprecated -G Ninja -B build \
-        -D CMAKE_BUILD_TYPE="release" \
-        -D CMAKE_CXX_STANDARD="${stdcver//[^0-9]/}" \
-        -D QT6=ON \
-        -D Boost_NO_BOOST_CMAKE=TRUE \
-        -D CMAKE_CXX_FLAGS="${CXXFLAGS}" \
-        -D CMAKE_C_FLAGS="${CFLAGS}" \
-        -D GUI=OFF \
-        -D CMAKE_INSTALL_PREFIX="$qbittorrent_tmp/dist/usr" >> "${log}" 2>&1 || {
-        echo_error "The cmake build of qbittorrent did not complete successfully"
-        exit 1
-    }
-    TMPDIR=$qbittorrent_tmp PATH=/opt/local/bin:${PATH} cmake --build build --parallel "$build_jobs" >> "${log}" 2>&1 || {
-        echo_error "The cmake build of qbittorrent did not complete successfully"
-        exit 1
-    }
-    PATH=/opt/local/bin:${PATH} cmake --install build >> "${log}" 2>&1 || {
-        echo_error "The cmake install of qbittorrent did not complete successfully"
-        exit 1
-    }
+    _cmake_build qBittorrent "$qbittorrent_tmp" -D CMAKE_BUILD_TYPE=release -D QT6=ON -D Boost_NO_BOOST_CMAKE=TRUE -D GUI=OFF \
+        -D CMAKE_INSTALL_PREFIX="$qbittorrent_tmp/dist/usr"
     if [[ ! -f $qbittorrent_tmp/dist/usr/bin/qbittorrent-nox ]]; then
         echo_error "Compile did not produce a qbittorrent-nox binary. Something went wrong"
         exit 1
@@ -159,7 +128,7 @@ function build_qbittorrent() {
         "https://github.com/ludviglundgren/qbittorrent-cli/releases/download/${cli}/qbittorrent-cli_${cli#v}_linux_amd64.tar.gz" \
         "$qbittorrent_tmp/cli.tar.gz" "qbittorrent-cli_${cli#v}_checksums.txt") ||
         # the archive holds the qbt binary at its root (goreleaser default layout)
-        ! tar xvf "$qbittorrent_tmp/cli.tar.gz" -C "$qbittorrent_tmp/dist/usr/bin" --no-same-owner qbt >> "${log}" 2>&1; then
+        ! tar -xf "$qbittorrent_tmp/cli.tar.gz" -C "$qbittorrent_tmp/dist/usr/bin" --no-same-owner qbt >> "${log}" 2>&1; then
         rm -f "$qbittorrent_tmp/dist/usr/bin/qbt"
         echo_warn "Could not add qbittorrent-cli (qbt) ${cli} to the package, qBittorrent is built without it (see $log)"
     fi
@@ -167,24 +136,32 @@ function build_qbittorrent() {
     install_deb qbittorrent-nox "$VERSION" hold
     cd /tmp || exit 1
     rm -rf "$qbittorrent_tmp"
-    tmp_exec_restore
     echo_progress_done "qBittorrent installed"
 }
 
 # qbittorrent_build: builds and installs qBittorrent $qbittorrent_version, and its libtorrent unless the installed build is
-# kept. Exits on a failure. Needs sources/functions/libtorrent and fpm
+# kept. Exits on a failure. Needs sources/functions/libtorrent and build
 function qbittorrent_build() {
     libtorrent_set_branch
-    install_fpm
     check_swap_on
     build_prepare qBittorrent 2048
+    tmp_exec
+    apt_install libssl-dev cmake ninja-build
+    booststrap
     if ! _libtorrent_built; then
         echo_progress_start "Building libtorrent-rasterbar"
         build_libtorrent_qbittorrent
         echo_progress_done "Libtorrent-rasterbar installed"
     fi
     build_qbittorrent
+    tmp_exec_restore
     check_swap_off
+}
+
+# qbittorrent_unit: prints its unit. It saves the state of each torrent when it stops, minutes with thousands of them or on a
+# slow disk: killed before the end, it checks them all again
+function qbittorrent_unit() {
+    unit_text %i "qBittorrent-nox for %i" /usr/bin/qbittorrent-nox TimeoutStopSec=300
 }
 
 # qbittorrent_config <user>: writes the config of the user's qBittorrent, on a free port of 127.0.0.1, with their swizzin
@@ -245,18 +222,20 @@ function qbittorrent_webui_setting() {
     _as_user "$1" awk -F= -v k="$2" '/^\[/ {s = $0} s == "[WebUI]" && $1 == k {print $2; f = 1; exit} s == "[Preferences]" && $1 == "WebUI\\" k && !o {o = 1; v = $2} END {if (!f && o) print v}' "/home/$1/.config/qBittorrent/qBittorrent.conf" 2> /dev/null
 }
 
-# qbittorrent_chpasswd <user> <password>: box chpasswd: the user's WebUI password, qBittorrent stopped meanwhile
+# qbittorrent_chpasswd <user> <password>: box chpasswd: the user's WebUI password, qBittorrent stopped meanwhile. Fails,
+# with a warning, when it keeps the old one
 function qbittorrent_chpasswd() {
     local hash
     hash=$(printf %s "$2" | swizpy swizlogin qbittorrent 2>> "$log")
     # the hash through the environment, out of the process list; 5.3 keeps it as Password_PBKDF2 in [WebUI]
     # it fails when the file has no password to change
-    # shellcheck disable=SC2015,SC2016 # it warns when either fails; the $ are awk's
+    # shellcheck disable=SC2016 # the $ are awk's
     [[ -n $hash ]] && QBT_HASH="\"@ByteArray($hash)\"" while_stopped "qbittorrent@$1" _rewrite_file "$1" "/home/$1/.config/qBittorrent/qBittorrent.conf" awk '
         /^\[/ {s = $0}
         index($0, "WebUI\\Password") == 1 {print "WebUI\\Password_PBKDF2=" ENVIRON["QBT_HASH"]; n++; next}
         s == "[WebUI]" && /^Password_PBKDF2=/ {print "Password_PBKDF2=" ENVIRON["QBT_HASH"]; n++; next}
         {print}
-        END {exit !n}' ||
-        echo_warn "Could not change the qBittorrent password of $1 (see $log)"
+        END {exit !n}' && return 0
+    echo_warn "Could not change the qBittorrent password of $1 (see $log)"
+    return 1
 }

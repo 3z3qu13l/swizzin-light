@@ -41,11 +41,28 @@ swap() { release_swap App app /opt/app 2 1 "${1:-answers}" master1 "$data" app.d
 setup new
 check_rc "a release that answers" 0 eval '(swap)'
 check "is in place" "new data:new running left:" "$(state)"
-check "with a copy of the data before it" "old" "$(cat "$data/app.db.1.bak")"
+check "with a copy of the data before it" "old" "$(cat "$data/app.db.swizzin-1.bak")"
 
 setup new broken
 check_rc "a release that does not answer" 1 eval '(swap)'
 check "leaves the old one and its data" "old data:old running left:" "$(state)"
+
+setup new
+_as_user master1 touch "$data"/{app.db.mine.bak,app.db.swizzin-0.bak}
+check_rc "another release" 0 eval '(swap)'
+check "replaces swizzin's own copy only" "app.db.mine.bak app.db.swizzin-1.bak" "$(cd "$data" && echo ./*.bak | sed 's|\./||g')"
+
+# app.db had a copy, which is gone since; app.db-wal was not there
+setup new
+_as_user master1 touch "$data/app.db-wal"
+check "a file whose copy is gone" " app.db" "$(release_restore master1 "$data" swizzin-1.bak "app.db " app.db app.db-wal)"
+check "stays, not one the new release made" "app.db" "$(ls "$data")"
+
+# units NEW or OLD: what release_units was asked before each start
+units() { echo "$1" >>/root/units; }
+setup new broken
+check_rc "a release with units of its own that does not answer" 1 eval '(release_units=units swap)'
+check "the former ones are back with it" "new old" "$(paste -sd ' ' /root/units)"
 
 setup new
 rm /root/active

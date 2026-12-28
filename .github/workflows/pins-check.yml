@@ -1,5 +1,5 @@
 name: pins-check
-# Weekly: the versions swizzin pins (acme.sh, fpm, Boost, the qBittorrent and rTorrent build sources...)
+# Weekly: the versions swizzin pins (acme.sh, Boost, the qBittorrent and rTorrent build sources...)
 # compared with their newest upstream release. One open issue lists what is behind, with a comment each time that list
 # changes; it is closed once every pin is current
 on:

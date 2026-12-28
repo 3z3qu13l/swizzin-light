@@ -32,8 +32,10 @@ You modify **no** file in the repository. `Write` and `Edit` are for your agent 
 1. **Security**: root following a link in the home; a value of a user's file in nginx, systemd or bash arithmetic; a secret on a command line or in a log; an app reachable without its login, during its install included; a location that skips the password for more paths than intended; a download used unchecked.
 2. **Data loss, broken server**: `rm -rf` before the replacement is ready; an ignored return code (`a && b || c`, `| tee`, `local x=$(cmd)`); a wait without a limit; an empty variable in a path; a change that leaves nginx, systemd, sudoers or apt broken.
 3. **The whole life of the app**: install run twice, install over kept data, upgrade cut halfway, removal that undoes everything, both Debian releases.
-4. **Consistency**: two checks of the same input that accept different values; a password changed in one place only (`<app>_chpasswd`, the site, `box test`); a block that exists in `sources/functions`.
-5. **Docs**: commands that would fail as written, claims the code does not back.
+4. **Consistency**: two checks of the same input that accept different values; a password changed in one place only (`<app>_chpasswd`, the site, `box test`).
+5. **Dead code**: a function, option, variable, branch, file, package, test or doc sentence that nothing reaches any more, in the diff or left behind by it. Search the whole repository for callers before saying so, names built at run time included (`<app>_unit`, `<app>_chpasswd`, scripts found by app name), and what swizdash uses (`CLAUDE.md`, "Contracts").
+6. **Duplicated code**: a block written twice, or one that a helper of `sources/functions` already does, in the diff or between it and the rest of the repository. Name the helper to use or to extract, and the lines it saves. No helper for a single use, nor one that makes the code harder to read.
+7. **Docs**: commands that would fail as written, claims the code does not back.
 
 ## Report
 

@@ -87,6 +87,12 @@ map $binary_remote_addr $swizzin_visitor_48 {
 }
 limit_req_zone $swizzin_visitor zone=swizzin_login:2m rate=10r/m;
 limit_req_zone $swizzin_visitor_48 zone=swizzin_login_48:1m rate=60r/m;
+# what a client sends an app that has no site password: its own token, never the site password, which a browser that gave it
+# to another path of the site can send everywhere
+map $http_authorization $swizzin_authorization {
+    default $http_authorization;
+    "~*^basic " "";
+}
 map "$status:$http_x_share_password:$uri" $swizzin_refused {
     default 0;
     "~^401:.+:/filebrowserquantum/public/" 1;
@@ -264,10 +270,15 @@ SSC
 }
 
 # nginx_app_setup <app> <Name>: the nginx step of the app's install: runs scripts/nginx/<app>.sh, whose failure ends the
-# install, then reloads nginx, or warns when it cannot
+# install, then the rule of its local port (local_guard_update), and reloads nginx, or warns when it cannot. Run it before the
+# app's first start: from the reload on, whoever answers on that port gets its logins
 function nginx_app_setup() {
     echo_progress_start "Configuring nginx for $2"
     bash "/etc/swizzin/scripts/nginx/$1.sh" || exit 1
+    # not followed by shellcheck either: it reads utils
+    # shellcheck source=/dev/null
+    . /etc/swizzin/sources/functions/localguard
+    local_guard_update "$1"
     nginx_reload ||
         echo_warn "nginx was not reloaded, so $2 has no web address yet: see nginx -t, then run systemctl reload nginx"
     echo_progress_done "nginx configured for $2"
@@ -395,7 +406,7 @@ function _nginx_app_conf_write() {
 }
 
 # nginx_rewrite_stopped <unit> <owner> <file> <warning> <filter...>: when the filter would change the file, the app's
-# config or unit (nginx_filter_changes), rewrites it as the owner (_rewrite_file) while the unit is stopped
+# config (nginx_filter_changes), rewrites it as the owner (_rewrite_file) while the unit is stopped
 # (while_stopped). Fails, with <warning>, when the rewrite does
 function nginx_rewrite_stopped() {
     local unit=$1 owner=$2 file=$3 warning=$4
