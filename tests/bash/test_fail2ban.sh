@@ -51,6 +51,17 @@ check "the log the IPv6 jails read" "1 INFO level" "$(runs web)"
 level=INFO
 
 mkdir -p /etc/fail2ban/{jail,filter,action}.d
+# off <line of a .local file>...: whether the jail web is turned off by them
+off() { printf '%s\n' "$@" >/etc/fail2ban/jail.d/admin.local && if _f2b_turned_off web; then echo yes; else echo no; fi; }
+check "a jail the admin turned off" yes "$(off '[web]' 'enabled = false')"
+check "another one off says nothing of it" no "$(off '[web]' 'maxretry = 3' '[other]' 'enabled = false')"
+check "written in other ways" "yes yes yes" "$(off '[web]' 'enabled = false ; why') $(off '[web]' '  enabled = Off') $(off '[web] ; mine' 'enabled=0')"
+printf '[web]\nenabled = false' >/etc/fail2ban/jail.local
+check "a file without a last newline, before another" yes "$(off '[other]' 'enabled = true')"
+rm /etc/fail2ban/jail.local
+check "the last word counts" no "$(off '[web]' 'enabled = no' '[web]' 'enabled = true')"
+rm -f /etc/fail2ban/jail.d/admin.local
+
 # written: what fail2ban-client was asked when the jail file is written
 written() {
     : >/root/f2b-calls

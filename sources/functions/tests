@@ -105,9 +105,17 @@ check_login_limit() {
 }
 
 # check_f2b_jails <jail>...: fails when fail2ban runs one of these jails without the one that counts IPv6 networks
-# (f2b_jails_write), or bans nobody over IPv6 (f2b_jails_run). Passes without fail2ban
+# (f2b_jails_write), or bans nobody over IPv6 (f2b_jails_run), and when it is stopped. Only warns when it is not installed, the
+# admin's choice
 check_f2b_jails() {
-    systemctl -q is-active fail2ban || return 0
+    if ! command -v fail2ban-client > /dev/null; then
+        echo_warn "fail2ban is not installed: who guesses passwords is not banned"
+        return 0
+    fi
+    if ! systemctl -q is-active fail2ban; then
+        echo_warn "fail2ban is stopped: who guesses passwords is not banned (systemctl start fail2ban)"
+        return 1
+    fi
     #shellcheck source=sources/functions/fail2ban
     . /etc/swizzin/sources/functions/fail2ban
     f2b_jails_run "$@"

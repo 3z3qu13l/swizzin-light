@@ -62,10 +62,14 @@ export -f _clearswizdb
 # $1 = key
 # $2 = value
 _setswizdb() {
-    local key="$1" value="$2"
+    local key="$1" value="$2" tmp
     mkdir -p "$(dirname "$dbdir/$key")" # Always ensure dir exists
     echo_log_only "Setting key \"$key\" to \"$value\""
-    echo "${value}" > "$dbdir/$key"
+    # beside it, then renamed: a full disk leaves the former value
+    tmp=$(mktemp "$dbdir/.set.XXXXXX") || return 1
+    if printf '%s\n' "$value" > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$dbdir/$key"; then return 0; fi
+    rm -f "$tmp"
+    return 1
 }
 export -f _setswizdb
 

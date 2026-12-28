@@ -25,8 +25,11 @@ check_rc "box interrupted: what it started still holds the lock" 1 flock -n "$lo
 # shellcheck disable=SC1090 # the function as box has it
 . <(sed -n '/^function _box_lock_holder/,/^}/p' "$box")
 check "and is named" "bash, left by a box command that was interrupted" "$(_box_lock_holder "$lock" | cut -d' ' -f3-)"
-sleep 3
-check_rc "free once it ended" 0 flock -n "$lock" true
+check_rc "free once it ended" 0 flock -w 20 "$lock" true
+
+mkdir -p /install
+SWIZZIN_BOX_LOCK=1 bash "$box" test ../install/ffmpeg >/root/out 2>&1
+check "box test takes no path to another script" 1 "$(tr -s '[:space:]' ' ' </root/out | grep -c 'ffmpeg has no test')"
 
 # qBittorrent has no settings to write the password in
 touch /install/.qbittorrent.lock

@@ -87,12 +87,29 @@ check_rc "box remove keeps the profile" 0 rutorrent_keep_profiles
 check "for root only" "700 root" "$(stat -c '%a %U' /srv/kept)"
 check "with its files" kept "$(cat /srv/kept/master1/settings/file)"
 
+# box update installs again the plugins whose commit or patch changed, those there only
+(
+    rutorrent_plugin_install() { echo "$1"; }
+    mkdir -p "$r/plugins/"{filemanager,ratiocolor}
+    _rutorrent_plugin_id ratiocolor >"$r/plugins/ratiocolor/.swizzin-version"
+    check "a plugin of another version" filemanager "$(rutorrent_plugins_update | grep -v Updating)"
+    rm -rf "$r/plugins/"{filemanager,ratiocolor}
+    mkdir -p "$r/plugins/old" /srv/new
+    touch /srv/new/new "$r/plugins/old/old"
+    _rutorrent_plugin_swap old /srv/new
+    check "a plugin replaced" "new old" "$(ls "$r/plugins/old") $(ls /srv/new.old)"
+    check_rc "one whose new copy is missing" 1 _rutorrent_plugin_swap old /srv/nowhere
+    check "stays" new "$(ls "$r/plugins/old")"
+    rm -rf "$r/plugins/old" /srv/new.old
+    exit "$fails"
+) || fails=1
+
 # back at the next install, on the disk of /srv then on another one (/root is a mount of its own here), where mv copies.
 # owner <path>: who has it, and none when it is not there
 owner() { stat -c %U "$1" 2>/dev/null || echo none; }
 # rutorrent_install, without its downloads
 install_again() (
-    for f in apt_install rutorrent_plugin_confs rutorrent_fm_clone rutorrent_ratiocolor_install rutorrent_club_quickbox git; do
+    for f in apt_install rutorrent_plugin_confs rutorrent_plugin_install rutorrent_club_quickbox git; do
         eval "$f() { :; }"
     done
     rutorrent_geoip_wanted() { false; }

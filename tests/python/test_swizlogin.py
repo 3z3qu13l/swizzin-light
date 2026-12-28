@@ -1,7 +1,6 @@
 """Tests of sources/python/swizlogin.py: python3 -m unittest discover -s tests/python"""
 
 import base64
-import hashlib
 import importlib.util
 import io
 import sys
@@ -15,14 +14,13 @@ assert spec and spec.loader
 swizlogin = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(swizlogin)
 
-SALT16 = bytes(range(16))
-
 
 class HashTest(unittest.TestCase):
-    def test_qbittorrent_hash(self) -> None:
-        salt, key = swizlogin.qbittorrent_hash(b"p4ss", SALT16).split(":")
-        self.assertEqual(base64.b64decode(salt), SALT16)
-        self.assertEqual(base64.b64decode(key), hashlib.pbkdf2_hmac("sha512", b"p4ss", SALT16, 100000, 64))
+    def test_like_qbittorrent(self) -> None:
+        """What qBittorrent 5.3.2 wrote in its settings for this password, set in its own page."""
+        salt = "8IAIs7NZW5C61V57yVlH9Q=="
+        key = "lxKlz9zH7P2a8eH4RUJbbWYdAzqvO215033pmokWiISsu+dr/GAXPKF9+cO9O1wIEDedSKvHtH0g5N1zRAd6cQ=="
+        self.assertEqual(swizlogin.qbittorrent_hash(b"swizzin-test-1", base64.b64decode(salt)), f"{salt}:{key}")
 
     def test_random_salt(self) -> None:
         self.assertNotEqual(swizlogin.qbittorrent_hash(b"p4ss"), swizlogin.qbittorrent_hash(b"p4ss"))

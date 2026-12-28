@@ -77,14 +77,14 @@ function _swizdash_release_units() {
     systemctl daemon-reload
 }
 
-# Waits up to a minute for swizdash to serve its page to the master on its socket, as nginx asks: the request starts
-# it. The token goes through a root-only file, never the command line
+# _swizdash_answers [<seconds>]: waits up to a minute, or that long, for swizdash to serve its page to the master on its
+# socket, as nginx asks: the request starts it. The token goes through a root-only file, never the command line
 function _swizdash_answers() {
     local cfg ret
     cfg=$(mktemp) || return 1
     tmp_cleanup_add "$cfg"
     printf 'header = "X-Swizdash-Token: %s"\nheader = "X-Swizdash-User: %s"\n' "$(cat /etc/swizdash/token)" "$(_get_master_username)" > "$cfg"
-    wait_http http://localhost/ 60 -f --unix-socket /run/swizdash/http.sock -K "$cfg"
+    wait_http http://localhost/ "${1:-60}" -f --unix-socket /run/swizdash/http.sock -K "$cfg"
     ret=$?
     rm -f "$cfg"
     return "$ret"

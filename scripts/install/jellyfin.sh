@@ -13,7 +13,6 @@
 
 # Create the required directories for this application.
 mkdir -p /etc/jellyfin
-chmod 755 /etc/jellyfin
 # jellyfin once it was installed: what goes there is written as it, as root would follow a link planted there
 owner=$(stat -c %U /etc/jellyfin)
 #
@@ -72,7 +71,9 @@ firststart_offline jellyfin 8096 8920
 apt_install_masked jellyfin -- jellyfin
 
 chown -h jellyfin:jellyfin "$jellyfin_xml" "$jellyfin_pfx"
+# its settings are its own: the other accounts read none of them
 chown jellyfin:adm /etc/jellyfin
+chmod 750 /etc/jellyfin
 systemctl enable -q jellyfin >> "$log" 2>&1
 # not start: left running by an install that did not finish, it would keep its former settings
 systemctl restart jellyfin

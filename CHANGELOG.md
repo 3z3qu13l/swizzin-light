@@ -30,6 +30,12 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 - An upgrade put back also gets its own swizdash units, and never loses a file whose copy is gone. It deletes only swizzin's copies of the data, now named `<file>.swizzin-<version>.bak`.
 - Kept settings that cannot be read whole are copied aside, never written in part.
 - A third-party apt repository is tried before it is put in place, and its packages alone are read.
+- The apps that run as the user can no longer change what a bash login reads (`.bashrc`, `.profile`, `~/bin`, the units of their systemd...), nor reach the keys through another process: change these files over SSH, then restart the apps, as an editor may replace the file. The missing ones are made, with a `.bash_profile` that reads `.profile`.
+- `box update` installs ruTorrent's third-party plugins again when their version or swizzin's patch changed, and keeps in `/root` what was changed in them.
+- `box install jellyfin` goes on after one that was cut right after it made the admin, and `box remove jellyfin` ends when its package or its repository is missing. Jellyfin's settings are closed to the other accounts.
+- `box test` fails when fail2ban is stopped, when a jail does not run and nobody turned it off, and when swizdash does not answer. It takes names only, no path to another script.
+- `box upgrade rutorrent` says when it could not check the new version, rTorrent being stopped.
+- A value of swizzin's own store is replaced whole or not at all.
 - `box status` shows the version of every app, and a newer one of FileBrowser Quantum and ruTorrent.
 - ruTorrent is not marked installed when ffmpeg could not be, and non-free is enabled on any Debian mirror.
 - `box upgrade nginx` fails when an app's config is refused, and rewrites the download listings in place, and `box update` repairs an empty ruTorrent conf.

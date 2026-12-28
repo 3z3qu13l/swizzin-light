@@ -147,7 +147,7 @@ function _itplugs() {
     # the plugins shipped with the installed ruTorrent but the ones its install drops on purpose,
     # then the third party ones it does not ship
     readarray -t plugs < <(rutorrent_git ls-tree --name-only HEAD plugins/ | sed 's|^plugins/||' | grep -vx -e _cloudflare -e dump)
-    for i in filemanager filemanager-media ratiocolor; do
+    for i in "${!rutorrent_plugin_repo[@]}"; do
         [[ " ${plugs[*]} " == *" $i "* ]] || plugs+=("$i")
     done
     _rtx_not_in /srv/rutorrent/plugins "${plugs[@]}"
@@ -171,16 +171,7 @@ function _rtx_install_plugin() {
             if [[ -e /srv/rutorrent/plugins/$1 ]]; then
                 echo_warn "$1 is already installed"
             else
-                case $1 in
-                    # as the ruTorrent install does
-                    filemanager) rutorrent_fm_clone ;;
-                    filemanager-media) rutorrent_fm_media_install ;;
-                    ratiocolor) rutorrent_ratiocolor_install ;;
-                    *) ;;
-                esac || {
-                    echo_error "Could not install $1"
-                    return 1
-                }
+                rutorrent_plugin_install "$1" || return 1
             fi
             ;;
         *)

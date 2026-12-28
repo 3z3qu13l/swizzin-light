@@ -4,9 +4,17 @@
 . /etc/swizzin/sources/functions/tests
 #shellcheck source=sources/functions/nginx
 . /etc/swizzin/sources/functions/nginx
+#shellcheck source=sources/functions/swizdash
+. /etc/swizzin/sources/functions/swizdash
 
 # socket-activated: the service itself only starts on the first request
 check_service "swizdash.socket" || BAD=true
+# nginx asks for the site password before it passes anything on: asked on its socket, as nginx does
+echo_log_only "Checking that swizdash answers"
+_swizdash_answers 15 || {
+    echo_warn "swizdash does not answer on its socket (journalctl -u swizdash)"
+    BAD=true
+}
 # nginx/swizdash.sh picks another port when 8444 is taken
 conf=/etc/nginx/sites-enabled/swizdash
 if [[ -f $conf ]]; then

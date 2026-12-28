@@ -110,8 +110,9 @@ if [[ -n $upgraded && -n $worked ]] && ! bash /etc/swizzin/scripts/tests/rutorre
     _rutorrent_go_back
     rutorrent_php_restart
     rc=1
-elif [[ -n $upgraded && ${#replaced[@]} == 0 ]]; then
-    rm -f "$saved"
+elif [[ -n $upgraded ]]; then
+    [[ -n $worked ]] || echo_warn "ruTorrent ${latest} is not checked: its test failed before the upgrade too, as when rTorrent is stopped. Once it runs: box test rutorrent"
+    ((${#replaced[@]})) || rm -f "$saved"
 fi
 ((rc == 0)) && echo_success "ruTorrent and its nginx config are up to date"
 exit "$rc"
