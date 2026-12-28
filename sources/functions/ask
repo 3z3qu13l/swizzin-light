@@ -1,0 +1,58 @@
+#!/bin/bash
+# ask: Yes/No questions read from the terminal, and the data question of box remove
+
+# ask <question> [Y|N]: returns 0 for yes, 1 for no, asking again until the answer is valid. Without a terminal
+# (dashboard, cron, ssh without -t) it answers the default, or stops the script when the question has none.
+ask() {
+    local prompt default reply
+
+    if [ "${2:-}" = "Y" ]; then
+        prompt="Y/n"
+        default=Y
+    elif [ "${2:-}" = "N" ]; then
+        prompt="y/N"
+        default=N
+    else
+        prompt="y/n"
+        default=
+    fi
+
+    while true; do
+
+        # Ask the question (not using "read -p" as it uses stderr not stdout)
+        echo_query "$1" "$prompt"
+
+        # /dev/tty in case stdin is redirected; a failed read would otherwise ask again forever
+        if ! { read -r reply < /dev/tty; } 2> /dev/null && [ -z "$reply" ]; then
+            echo
+            if [ -z "$default" ]; then
+                echo_error "No terminal: \"$1\" has no default answer: run it from a terminal, or set its variable (unattended.example.env)"
+                exit 1
+            fi
+            echo_info "No terminal: answered $default"
+            reply=$default
+        fi
+
+        # Default?
+        if [ -z "$reply" ]; then
+            reply=$default
+        fi
+
+        # Check if the reply is valid
+        case "$reply" in
+            Y* | y*) return 0 ;;
+            N* | n*) return 1 ;;
+            *) ;;
+        esac
+
+    done
+}
+export -f ask
+
+# ask_purge <app> <question>: returns 0 when box remove deletes the app's data: <APP>_PURGE=yes, or that variable
+# empty and <question> answered yes (default no, also without a terminal); <APP>_PURGE=no keeps it without a question
+ask_purge() {
+    local var=${1^^}_PURGE
+    [[ ${!var:-} == yes ]] || { [[ -z ${!var:-} ]] && ask "$2" N; }
+}
+export -f ask_purge

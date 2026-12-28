@@ -1,0 +1,643 @@
+#!/usr/bin/env bash
+# The master, swizzin's one user: their name and password, curl logins on stdin, sudoers, home and web-server ACLs, download
+# listings, running a command as another account
+
+# _write_info <user> <password>: writes /root/.master.info, readable by root only: it also passes on with backups of /root.
+# Written beside it, then renamed over it: a full disk or a power cut leaves the old one whole
+function _write_info() {
+    local file=/root/.master.info tmp
+    tmp=$(umask 077 && mktemp "$file.XXXXXX") || return 1
+    if printf '%s\n' "$1:$2" > "$tmp" && sync "$tmp" && mv -f "$tmp" "$file"; then return 0; fi
+    rm -f "$tmp"
+    return 1
+}
+
+# _user_tmpfiles <user>: prints the path of the tmpfiles.d entry of the user's /run folder. The swizzin- prefix keeps their
+# name off a file of the same name that a package or the admin put there
+function _user_tmpfiles() {
+    printf '/etc/tmpfiles.d/swizzin-%s.conf\n' "$1"
+}
+export -f _user_tmpfiles
+
+# _get_user_password <user>: prints the master's swizzin password; returns 1 when there is none, or for another name.
+# swizdash calls it too
+function _get_user_password() {
+    local line
+    line=$(head -n 1 /root/.master.info)
+    [[ ${line%%:*} == "$1" && -n ${line#*:} ]] || return 1
+    printf '%s\n' "${line#*:}"
+}
+export -f _get_user_password
+
+# _curl_quote <text>: prints the text escaped for a double-quoted value in a curl config (curl -K -), the way to
+# hand curl a secret on stdin instead of on its command line, which every local user can read
+function _curl_quote() {
+    local text=${1//\\/\\\\}
+    printf '%s' "${text//\"/\\\"}"
+}
+export -f _curl_quote
+
+# _curl_user_config <user>: prints the curl config line that logs in as that user with their swizzin password
+function _curl_user_config() {
+    local pass
+    pass=$(_get_user_password "$1")
+    printf 'user = "%s"\n' "$(_curl_quote "$1:$pass")"
+}
+export -f _curl_user_config
+
+# _get_user_list: prints the users swizzin manages, one per line: the master only. Kept for swizdash, which calls it
+function _get_user_list() {
+    _get_master_username
+}
+export -f _get_user_list
+
+# _get_master_username: prints the master's name
+function _get_master_username() {
+    cut -d: -f1 < /root/.master.info
+}
+export -f _get_master_username
+
+# True when no terminal can be opened (script, cron, web dashboard): prompts there would wait forever
+function _no_terminal() {
+    ! { : < /dev/tty; } 2> /dev/null
+}
+export -f _no_terminal
+
+# _read_password <question>: sets answer to what is typed, hidden. Exits when the setup's box is cancelled
+function _read_password() {
+    if [[ $SETUP_USER == true ]]; then
+        answer=$(whiptail --passwordbox "$1" 9 40 3>&1 1>&2 2>&3) || exit 1
+    else
+        echo_query "$1" "hidden"
+        # IFS=: the spaces around a password are part of it
+        IFS= read -rs answer
+        echo
+    fi
+}
+
+# _password_refused <reason>: says why the password is refused and empties pass, to ask for another one; exits when nobody
+# can answer
+function _password_refused() {
+    if [[ $UNATTEND == true ]] || _no_terminal; then
+        echo_error "$1"
+        exit 1
+    fi
+    if [[ $SETUP_USER == true ]]; then
+        whiptail --title "Error" --msgbox "$1" --ok-button="Try again" 10 50
+    else
+        echo_warn "$1 Press enter to try again"
+        read -n 1 -r
+    fi
+    pass=
+}
+
+# _generate_password: sets pass to a new password, and shows it until the admin noted it
+function _generate_password() {
+    local shown
+    pass=$(head /dev/urandom | tr -dc A-Za-z0-9 | head -c16)
+    # shown from a root-only file: an argument of whiptail would be in the process list, which every account reads
+    shown=$(mktemp) || exit 1
+    printf 'The generated password for %s is:\n%s\n\nNote this down as this will not be shown again after it is hidden\n' "$user" "$pass" > "$shown"
+    while
+        whiptail --title "Generated password" --ok-button "Hide" --textbox "$shown" 10 70
+        ! whiptail --title "Did you write it down?" --yesno "Just checking, we're not going to show you this password again after you tell us you got it." --defaultno --yes-button "Yeah I got it" --no-button "Let's see it again" 8 78
+    do :; done
+    rm -f "$shown"
+}
+
+# password_check: checks pass, the new password of $user, asked for when it is empty and again until it is accepted. Exits
+# when it is refused and nobody can answer. SKIPCRACKLIB=true takes a weak one
+function password_check() {
+    local answer result
+    while :; do
+        if [[ -z $pass ]]; then
+            if _no_terminal; then
+                echo_error "No password given: pass it in BOX_PASSWORD, BOX_PASSWORD=<password> box chpasswd <user>"
+                exit 1
+            fi
+            _read_password "Enter new password for ${user}. Leave empty to generate."
+            pass=$answer
+            if [[ -z $pass ]]; then
+                _generate_password
+            else
+                _read_password "Please confirm the password"
+                if [[ $answer != "$pass" ]]; then
+                    _password_refused "Passwords did not match."
+                    continue
+                fi
+            fi
+        fi
+        # stored as user:password
+        if [[ $pass == *:* ]]; then
+            _password_refused "Passwords cannot contain a colon (:)."
+            continue
+        fi
+        [[ $SKIPCRACKLIB != true ]] || return 0
+        result=$(cracklib-check <<< "$pass")
+        # the end of the line only: the password, at its start, could itself contain OK
+        [[ $result != *": OK" ]] || return 0
+        _password_refused "Password did not pass cracklib check: ${result#*: }."
+    done
+}
+
+# _username_error: prints why $user cannot be the master's name, nothing when it can
+function _username_error() {
+    local min max uid p
+    # the name goes into unit, file and nginx names: no trailing $, which useradd allows
+    if [[ ! $user =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
+        echo "Usernames must contain no capitals or special characters, start with a letter and be no longer than 32 characters."
+        return
+    fi
+    if [[ $user =~ ^(swizzin|admin|sudo|user|users)$ || -f /etc/swizzin/scripts/install/$user.sh ]]; then
+        echo "$user is reserved."
+        return
+    fi
+    if uid=$(id -u "$user" 2> /dev/null); then
+        # root, www-data, nobody...: a web login and the apps would run under it
+        min=$(awk '$1 == "UID_MIN" {print $2}' /etc/login.defs 2> /dev/null)
+        max=$(awk '$1 == "UID_MAX" {print $2}' /etc/login.defs 2> /dev/null)
+        ((uid >= ${min:-1000} && uid <= ${max:-60000})) || echo "$user is a system account."
+        return
+    fi
+    # useradd refuses a name a group already has
+    if getent group "$user" > /dev/null 2>&1; then
+        echo "$user is the name of a group."
+        return
+    fi
+    # tmpfiles empties /run/<name> at each boot: not a folder something else has
+    for p in "/run/$user" "$(_user_tmpfiles "$user")"; do
+        [[ ! -e $p && ! -L $p ]] || echo "$p already exists."
+    done
+}
+
+# username_check: checks user, the name of the master setup.sh creates, asked for when it is empty and again until it is
+# accepted. Exits when it is refused and there is no terminal
+function username_check() {
+    local refused
+    while :; do
+        if [[ -z $user ]]; then
+            if _no_terminal; then
+                echo_error "No user name given, and no terminal to ask for one"
+                exit 1
+            fi
+            user=$(whiptail --inputbox "Enter username for Swizzin \"master\"" 8 40 3>&1 1>&2 2>&3) || exit 1
+        fi
+        refused=$(_username_error)
+        [[ -n $refused ]] || return 0
+        if _no_terminal; then
+            echo_error "$refused"
+            exit 1
+        fi
+        whiptail --title "Error" --msgbox "$refused Please use something else." --ok-button="Try again" 12 50
+        user=
+    done
+}
+
+# _install_sudoers <name> <content>: installs /etc/sudoers.d/<name> (0440); fails and keeps the current file when visudo
+# refuses the content
+function _install_sudoers() {
+    local tmp
+    # a broken or truncated sudoers file would lock sudo for everyone or drop the rules
+    # sudo skips files with a dot in their name, so the draft is never read before it is checked
+    tmp=$(mktemp /etc/sudoers.d/.swizzin.XXXXXX) || return 1
+    if printf '%s\n' "$2" > "$tmp" && chmod 0440 "$tmp" && visudo -cqf "$tmp" > /dev/null 2>&1; then
+        mv -f "$tmp" /etc/sudoers.d/"$1"
+    else
+        rm -f "$tmp"
+        return 1
+    fi
+}
+export -f _install_sudoers
+
+# _htpasswd_perms <file>...: the web login files, which nginx reads as www-data: named in an ACL, not through its group, in
+# which an admin may have put users. The ACL and the mode are set in one step: a file closed without its ACL would lock
+# everyone out of the web
+# shellcheck disable=SC2154 # log is exported by globals.sh
+function _htpasswd_perms() {
+    local f
+    for f in "$@"; do
+        setfacl --set u::rw,g::-,o::-,u:www-data:r "$f" >> "$log" 2>&1 || {
+            echo_warn "Could not set an ACL on $f, it stays readable as before"
+            continue
+        }
+        chown root:root "$f"
+    done
+}
+export -f _htpasswd_perms
+
+# _htpasswd_line <file> <user> [<hash>]: replaces the user's line of a web login file, or deletes it without a hash.
+# Written aside with the file's owner, mode and ACL, then renamed over it: a stop halfway never leaves it empty, which
+# would lock everyone out of the site. A new file is root's only, until _htpasswd_perms
+function _htpasswd_line() {
+    local tmp
+    [[ -f $1 || -n $3 ]] || return 0
+    # left by a killed one, with a hash. Old ones only, never one being written
+    find /etc -maxdepth 1 -name '.htpasswd.??????' -mmin +60 -delete
+    tmp=$(umask 077 && mktemp /etc/.htpasswd.XXXXXX) || return 1
+    # in one go: a file written in two steps, deleted in between, would come back with its end only
+    if {
+        { [[ ! -f $1 ]] || awk -F: -v u="$2" '$1 != u' "$1"; } && { [[ -z $3 ]] || printf '%s\n' "$2:$3"; }
+    } > "$tmp" && { [[ ! -f $1 ]] || { chown --reference="$1" "$tmp" && chmod --reference="$1" "$tmp"; }; }; then
+        # without ACLs on this disk, the mode is enough
+        if [[ -f $1 ]]; then getfacl -cE -- "$1" 2>> "$log" | setfacl --set-file=- "$tmp" 2>> "$log"; fi
+        mv -f "$tmp" "$1" && return 0
+    fi
+    rm -f "$tmp"
+    return 1
+}
+export -f _htpasswd_line
+
+# _htpasswd_set <file> <user>: adds or replaces the user's line of a web login file with the SHA-512 crypt hash of the
+# password on stdin (openssl reads it there: it stays out of the process list), through _htpasswd_line
+function _htpasswd_set() {
+    local hash
+    hash=$(openssl passwd -6 -stdin 2>> "$log") || return 1
+    # shellcheck disable=SC2016 # a literal hash prefix
+    [[ $hash == '$6$'* ]] || return 1
+    _htpasswd_line "$1" "$2" "$hash"
+}
+export -f _htpasswd_set
+
+# Homes are 750 and www-data (nginx) is in no user's group. www-data enters the home, for the download listings, so it also
+# reads the world-readable files there.
+# setfacl runs as the user: a symlink they placed in their home never makes root change another file
+function _home_acl() {
+    (cd / && runuser -u "$1" -- setfacl -P -m u:www-data:rx "/home/$1")
+}
+export -f _home_acl
+
+# The clients keep WebUI password hashes, API keys and secrets there, often world-readable: www-data
+# lists the home (the download listings) and needs none of them. Only these entries, never recursively, never the downloads. As the user, so a link they
+# placed only reaches their own files. Prints what it closed, and on stderr what it could not close
+function _home_private() {
+    # shellcheck disable=SC2016 # expanded by the user's sh
+    (cd / && runuser -u "$1" -- sh -c '
+        cd "/home/$1" || exit 1
+        mkdir -p -m 700 .config .local .cache
+        for f in .config .local .cache .sessions .rtorrent.rc; do
+            if [ -e "$f" ]; then
+                find -H "$f" -maxdepth 0 -perm /077 -user "$(id -u)" -exec chmod go-rwx {} \; -print
+                find -H "$f" -maxdepth 0 -perm /077 ! -user "$(id -u)" -printf "%p belongs to %u, it stays readable\n" >&2
+            fi
+        done' sh "$1")
+}
+export -f _home_private
+
+# _rewrite_file <owner> <file> <command...>: rewrites a file of a user through a filter command. The file is read and
+# written as that user, so a link they planted to a system file is never followed as root. Passwords reach awk through
+# the environment, which it reads as-is: a / & \ or " in them is written as typed, and they stay out of the process
+# list. Returns 1, the file left alone, when it is missing, or the filter fails or prints nothing
+function _rewrite_file() {
+    local owner="$1" file="$2" new
+    shift 2
+    new=$(_as_user "$owner" cat -- "$file" 2>> "$log" | "$@") || return 1
+    [[ -n $new ]] || return 1
+    printf '%s\n' "$new" | _write_user_file "$owner" "$file"
+}
+export -f _rewrite_file
+
+# _write_user_file <owner> <file>: writes stdin to a file of a user, as that user, to a new file in the same folder
+# then renamed over it: a link they planted is never followed as root, and a full disk leaves the old file whole.
+# The new file keeps the old one's mode
+function _write_user_file() {
+    local tmp
+    tmp=$(cd / && runuser -u "$1" -- mktemp "${2%/*}/.${2##*/}.XXXXXX") || return 1
+    if (cd / && runuser -u "$1" -- tee -- "$tmp" > /dev/null) &&
+        { [[ ! -e $2 ]] || (cd / && runuser -u "$1" -- chmod --reference="$2" -- "$tmp"); } &&
+        (cd / && runuser -u "$1" -- mv -f -- "$tmp" "$2"); then
+        return 0
+    fi
+    (cd / && runuser -u "$1" -- rm -f -- "$tmp")
+    return 1
+}
+export -f _write_user_file
+
+# _keep_user_copy <owner> <file>: copies a kept config that cannot be used again to <file>.kept, before a fresh one
+# replaces it, and says so. Does nothing when it is missing or empty, fails when the copy does
+function _keep_user_copy() {
+    _as_user "$1" test -s "$2" || return 0
+    _as_user "$1" cp -p -- "$2" "$2.kept" || return 1
+    echo_warn "The settings kept in ${2} could not be used again (see $log): they are in ${2}.kept"
+}
+export -f _keep_user_copy
+
+# _keep_user_conf <owner> <file> <key>...: writes an app's fresh config, on stdin, to a file of a user. When box remove
+# kept one there, it stays, and only the <key>s, the ones swizzin imposes, are taken from the fresh one (swizconf.py); when that fails, the kept file is copied to <file>.kept. Fails when it cannot be written
+function _keep_user_conf() {
+    local owner=$1 file=$2 new
+    shift 2
+    new=$(cat)
+    if _as_user "$owner" test -s "$file"; then
+        if SWIZ_TEMPLATE=$new _rewrite_file "$owner" "$file" swizpy swizconf "$@" 2>> "$log"; then
+            echo_info "The settings kept in ${file} are used again"
+            return 0
+        fi
+        _keep_user_copy "$owner" "$file" || return 1
+    fi
+    printf '%s\n' "$new" | _write_user_file "$owner" "$file"
+}
+export -f _keep_user_conf
+
+# _as_user <user> <command...>: runs a command as that user from /, e.g. mkdir -p, or tee <file> > /dev/null to write
+# stdin to their file: a link they planted in their home then only reaches what they could already change. The programs that
+# only read a file get 5 seconds (_limit_user_commands): a FIFO in its place would hold root, and box's lock, for good
+function _as_user() {
+    local user_limit=$user_limit
+    if [[ $2 =~ ^(awk|cat|grep|head|jq|sed)$ ]]; then
+        user_limit=5
+        (cd / && _limit_user_commands && runuser -u "$1" -- "${@:2}")
+    else
+        (cd / && runuser -u "$1" -- "${@:2}")
+    fi
+}
+export -f _as_user
+
+# _read_owned <file>: prints a file from an app's folder, read as the owner of that folder, who could put a link or a FIFO in
+# its place (_as_user). Fails, silent, when it cannot be read: not the same as a file without what the caller looks for
+function _read_owned() {
+    _as_user "$(timeout 5 stat -c %U "${1%/*}" 2> /dev/null)" cat "$1" 2> /dev/null
+}
+export -f _read_owned
+
+# _as_builder <user> <folder> <command...>: runs in that folder, as the user, a command that runs the code of others (npm,
+# pip, gem), without the variables box has: setup.sh --env leaves tokens and passwords in them, which any package could read
+function _as_builder() (
+    local who=$1 var
+    cd "$2" || exit 1
+    shift 2
+    # before runuser, not with env -i after it: what runs as the user can read the variables a process of theirs starts with
+    while read -r var; do
+        [[ $var =~ ^(HOME|PATH|LANG|LANGUAGE|LC_[A-Z]+|TERM|TZ|GIT_HTTP_LOW_SPEED_(LIMIT|TIME)|GIT_TERMINAL_PROMPT|(https?|ftp|all|no)_proxy|(HTTPS?|FTP|ALL|NO)_PROXY)$ ]] ||
+            export -n "${var?}"
+    done < <(compgen -e)
+    runuser -u "$who" -- "$@"
+)
+export -f _as_builder
+
+# _limit_user_commands: from here on, in this script and those it starts, ends what runs as an account (runuser, setpriv)
+# after 60 seconds, or $user_limit where it takes longer: a user could hold root up for good, and box's lock, with a FIFO
+# in place of their file or by stopping their own process. timeout runs as root, out of their reach, and what it ends has
+# a PID namespace of its own: none of its processes stays behind, which would hold the output root reads. Call it in a
+# subshell: box upgrade builds apps as their account, for minutes
+function _limit_user_commands() {
+    # shellcheck disable=SC2329 # called by the functions and scripts that follow, in place of the program
+    runuser() { timeout -k 5 "${user_limit:-60}" unshare --pid --fork --kill-child runuser "$@"; }
+    # shellcheck disable=SC2329 # the same
+    setpriv() { timeout -k 5 "${user_limit:-60}" unshare --pid --fork --kill-child setpriv "$@"; }
+    export -f runuser setpriv
+}
+export -f _limit_user_commands
+
+# _valid_port <value>: true when the value is a TCP port number (1-65535), safe in an nginx conf or in arithmetic
+function _valid_port() {
+    [[ $1 =~ ^[0-9]{1,5}$ ]] && ((10#$1 >= 1 && 10#$1 <= 65535))
+}
+export -f _valid_port
+
+# test's arguments, checked as an account ($1) without its groups. The shell's own test asks the kernel, ACLs included
+function _test_as() {
+    local who=$1
+    shift
+    setpriv --reuid="$who" --regid="$(id -g "$who")" --clear-groups -- sh -c 'test "$@"' sh "$@"
+}
+export -f _test_as
+
+# Sets ACL entries on a folder ($2) and what is in it: $3 on folders, $4 on the rest. Run as its owner ($1)
+# from /, so only what they own and can read is changed, never on another disk mounted inside (FUSE); setfacl leaves entries already right untouched. $5 is setfacl's operation: -m (default), -x to
+# remove the entries, or -nx to remove them and keep the mask. Prints the first entry of another owner and
+# the first error
+function _acl_tree() {
+    # millions of files on a slow disk (_limit_user_commands)
+    local u=$1 r=$2 op=${5:--m} mp prune=() user_limit=3600
+    while read -r mp; do
+        if [[ $mp == "$r/"* ]]; then prune+=(-path "$mp" -prune -o); fi
+    done < <(findmnt -rno TARGET)
+    runuser -u "$u" -- find "$r" -xdev "${prune[@]}" \( -type d ! -readable -prune \) -o ! -type l \( ! -user "$u" -printf 'F %p\n' -o -type d -exec setfacl -P "$op" "$3" {} + -o -exec setfacl -P "$op" "$4" {} + \) 2>&1 |
+        awk -v u="$u" '{gsub(/[[:cntrl:]]/, "?")} /^F \// {if (!f++) print substr($0, 3) " is not owned by " u ", it keeps its own permissions"; next} {if (!e++) print}'
+}
+export -f _acl_tree
+
+# _download_listings: the names of the download listing confs (/etc/nginx/apps/<name>.conf), one per line
+function _download_listings() {
+    printf '%s\n' rindex qbtindex
+}
+export -f _download_listings
+
+# _download_listing_conf <name> <location> <folder>: writes /etc/nginx/apps/<name>.conf, the listing at /<location> of
+# the user's ~/<folder>, when it is missing. Succeeds only when it wrote it. Needs sources/functions/nginx
+function _download_listing_conf() {
+    [[ ! -f /etc/nginx/apps/$1.conf ]] || return 1
+    # \.php($|/), like the default site's PHP location: no PHP file or path after one reaches PHP from a listing
+    {
+        nginx_bare_redirect "$2"
+        cat << DIN
+location /$2 {
+  alias /home/\$remote_user/$3;
+  disable_symlinks if_not_owner from=/home/\$remote_user;
+  include /etc/nginx/snippets/fancyindex.conf;
+  auth_basic "What's the password?";
+  auth_basic_user_file /etc/htpasswd;
+
+  location ~* \.php(\$|/) {
+
+  }
+  # Files that a browser opens as a document able to run scripts (HTML, XML, SVG...,
+  # following nginx's mime.types) are sandboxed: their scripts cannot act as the
+  # dashboard. An add_header here replaces the server's, so those are repeated.
+  location ~* \.(s?html?|xhtml|xml|svgz?|atom|rss|mml|kml|xspf)\$ {
+    add_header Content-Security-Policy "sandbox" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options SAMEORIGIN always;
+  }
+}
+DIN
+    } | nginx_app_conf "/etc/nginx/apps/$1.conf" "/$2"
+}
+export -f _download_listing_conf
+
+# The folder a download listing conf serves, e.g. /home/$remote_user/torrents/rtorrent
+# shellcheck disable=SC2016 # nginx's $remote_user, literally
+function _served_root() {
+    [[ -f $1 ]] && sed -nE 's|^\s*alias (/home/\$remote_user/[^;]*[^/;])/?;\s*$|\1|p' "$1" | head -1
+}
+export -f _served_root
+
+# _served_rel <conf> <default>: the folder a download listing conf serves, inside the home (torrents/rtorrent),
+# or <default> when the conf is missing or serves none
+function _served_rel() {
+    local r
+    r=$(_served_root "$1")
+    r=${r#/home/\$remote_user/}
+    echo "${r:-$2}"
+}
+export -f _served_rel
+
+# A folder nginx lists for its user ($2, relative to the home, e.g. torrents/rtorrent): www-data lists its
+# parents and reads it, and the default entry keeps what is downloaded there later readable. A folder
+# linked elsewhere gets it on its target, through _acl_tree.
+# nginx refuses a link whose owner is not its target's: a link root made in the home towards a folder of
+# the user (~/torrents -> /mnt/disk2/u) is remade by the user, who could replace it anyway.
+# A missing folder, or one behind a broken link (an unmounted disk), is skipped with a message.
+# Prints what it skipped, and fails with the reason when www-data still cannot read the folder.
+# What www-data gets is recorded in swizdb (www-acl/<user>), for _www_acl_drop
+function _www_acl_served() {
+    local u=$1 rel=$2 who=www-data c=/home/$1 r part parts rec=() old
+    [[ -e /home/$u/$rel || -L /home/$u/$rel ]] || return 0
+    (
+        cd / || exit 1
+        IFS=/ read -ra parts <<< "$rel"
+        for part in "${parts[@]}"; do
+            c+=/$part
+            # resolved as the user: box fix-downloads runs this on their request, root would tell them
+            # what exists where they cannot look
+            r=$(runuser -u "$u" -- readlink -f -- "$c")
+            if [[ -z $r ]] || ! runuser -u "$u" -- test -e "$r"; then
+                echo "$c leads to a folder that is missing or out of reach of $u (an unmounted disk?): skipped"
+                exit 0
+            fi
+            if [[ -L $c && $(stat -c %U "$c") == root && $(stat -c %U "$r") == "$u" ]]; then
+                runuser -u "$u" -- ln -sfn "$(readlink "$c")" "$c"
+            fi
+            if [[ $c != "/home/$u/$rel" && $(stat -c %U "$r") == "$u" ]]; then
+                runuser -u "$u" -- setfacl -P -m "u:$who:rx" "$r"
+                rec+=("parent"$'\t'"$rel"$'\t'"$r")
+            fi
+        done
+        _acl_tree "$u" "$r" "u:$who:rx,d:u:$who:rX" "u:$who:rX"
+        old=$(swizdb get "www-acl/$u" 2> /dev/null)
+        swizdb set "www-acl/$u" "$(printf '%s\n' "$old" "${rec[@]}" "tree"$'\t'"$rel"$'\t'"$r" | awk 'NF && !s[$0]++')"
+        _test_as "$who" -r "$r" -a -x "$r" || {
+            echo "$who still cannot read $r"
+            exit 1
+        }
+    )
+}
+export -f _www_acl_served
+
+# _www_acl_drop <user> <rel> [all]: takes back what _www_acl_served gave www-data for that folder
+# (torrents/rtorrent), read from its record, then forgets it. A folder a download listing nginx still serves
+# for the user goes through stays open (~/torrents for ruTorrent's). Run once the app's listing conf is
+# removed. "all" takes everything back, for box uninstall. -n keeps the mask: recalculated, it would give the group what it held back (x on the
+# downloads)
+function _www_acl_drop() {
+    local u=$1 rel=$2 all=$3 recs kind r p f root c part parts keep="" left=""
+    recs=$(swizdb get "www-acl/$u" 2> /dev/null) || return 0
+    for f in $(_download_listings); do
+        [[ -z $all ]] || break
+        root=$(_served_root /etc/nginx/apps/"$f".conf) || continue
+        c=/home/$u
+        IFS=/ read -ra parts <<< "${root#/home/\$remote_user/}"
+        for part in "${parts[@]}"; do
+            c+=/$part
+            keep+=$(cd / && runuser -u "$u" -- readlink -f -- "$c")$'\n'
+        done
+    done
+    while IFS=$'\t' read -r kind r p; do
+        if [[ $r != "$rel" ]]; then
+            left+=$kind$'\t'$r$'\t'$p$'\n'
+        elif [[ -d $p ]] && ! grep -qxF -- "$p" <<< "$keep"; then
+            case $kind in
+                tree) (cd / && _acl_tree "$u" "$p" "u:www-data,d:u:www-data" "u:www-data" -nx) ;;
+                parent) if [[ $(stat -c %U "$p") == "$u" ]]; then (cd / && runuser -u "$u" -- setfacl -P -nx u:www-data "$p"); fi ;;
+                *) ;;
+            esac
+        fi
+    done <<< "$recs"
+    if [[ -n $left ]]; then swizdb set "www-acl/$u" "${left%$'\n'}"; else swizdb clear "www-acl/$u"; fi
+}
+export -f _www_acl_drop
+
+# _www_acl_drop_all <user>: takes back everything _www_acl_served gave www-data in that user's folders, when swizzin is
+# removed
+function _www_acl_drop_all() {
+    local rel
+    swizdb get "www-acl/$1" 2> /dev/null | cut -f2 | sort -u | while read -r rel; do
+        _www_acl_drop "$1" "$rel" all
+    done
+}
+export -f _www_acl_drop_all
+
+# _download_listing_drop <name> <default folder>: takes a download listing away: its conf, then what www-data got on the
+# folder it served, <default folder> when the conf is gone. The caller reloads nginx
+function _download_listing_drop() {
+    local conf=/etc/nginx/apps/$1.conf served
+    # read before the conf goes, and dropped after it: _www_acl_drop keeps what a conf still there serves
+    served=$(_served_rel "$conf" "$2")
+    rm -f "$conf"
+    _www_acl_drop "$(_get_master_username)" "$served" >> "$log" 2>&1
+}
+export -f _download_listing_drop
+
+# _acl_parents <owner> <folder> <-m|-x> <entry>: sets or removes an ACL entry, as the owner, on each parent of the folder
+# that is theirs. Run from /, which they can enter
+function _acl_parents() {
+    local p=$2
+    while
+        p=${p%/*}
+        [[ -n $p ]]
+    do
+        if [[ $(stat -c %U "$p") == "$1" ]]; then runuser -u "$1" -- setfacl -P "$3" "$4" "$p"; fi
+    done
+}
+export -f _acl_parents
+
+# Gives a media server's account ($1) read access to a folder ($2), to what is in it and, through a default entry, to what
+# is created there later, and x on each parent its owner also owns (the home). Everything is set by the folder's owner, so a
+# link planted there only reaches their own files, and a file of another owner keeps its permissions. Checked as the account
+# without its groups: fails with the reason when the account still cannot read the folder
+function _media_acl() {
+    local a=$1 r o
+    r=$(readlink -f -- "$2")
+    if [[ ! -d $r ]]; then
+        echo "$2 is not a folder"
+        return 1
+    fi
+    # only a path without links is taken, compared after it was resolved, so a link placed later changes nothing
+    if [[ $r != "$(realpath -s -m -- "$2")" ]]; then
+        echo "$2 goes through a link to $r (owned by $(stat -c %U "$r")): give that path if it is the right folder"
+        return 1
+    fi
+    o=$(stat -c %U "$r")
+    if [[ $o == root ]]; then
+        echo "$r belongs to root: give it to $(_get_master_username), or set the ACL yourself"
+        return 1
+    fi
+    (
+        cd / || exit 1
+        _acl_parents "$o" "$r" -m "u:$a:x"
+        _acl_tree "$o" "$r" "u:$a:rx,d:u:$a:rX" "u:$a:rX"
+        _test_as "$a" -r "$r" -a -x "$r" || {
+            echo "$a still cannot read $r: check the permissions of its parents"
+            exit 1
+        }
+    )
+}
+export -f _media_acl
+
+# Takes back what _media_acl gave an account ($1) on a folder ($2) and its parents, as the folder's owner.
+# Run before the account is deleted: its entries would stay under its uid, for the next account to get it
+function _media_acl_drop() {
+    local a=$1 r o
+    r=$(readlink -f -- "$2")
+    [[ -d $r ]] || return 0
+    o=$(stat -c %U "$r")
+    [[ $o == root ]] && return 0
+    (
+        cd / || exit 1
+        _acl_parents "$o" "$r" -x "u:$a"
+        _acl_tree "$o" "$r" "u:$a,d:u:$a" "u:$a" -x
+    )
+}
+export -f _media_acl_drop
+
+# _media_access_drop <account>: takes back the folders box media-access gave the account, recorded in swizdb
+# (media-access/<account>), with _media_acl_drop, then forgets them. Run before the account is deleted
+function _media_access_drop() {
+    local dirs dir
+    dirs=$(swizdb get "media-access/$1" 2> /dev/null) || return 0
+    while IFS= read -r dir; do
+        if [[ -n $dir ]]; then _media_acl_drop "$1" "$dir" < /dev/null; fi
+    done <<< "$dirs"
+    swizdb clear "media-access/$1"
+}
+export -f _media_access_drop

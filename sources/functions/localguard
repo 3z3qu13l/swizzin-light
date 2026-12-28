@@ -1,0 +1,162 @@
+#!/bin/bash
+# Owner-only local ports: an nftables table, inet swizzin_local. 127.0.0.1 is every account of the server, a hacked service's
+# included. Only the app's own account answers on its local port: no other one takes it while the app restarts, to receive the
+# logins nginx passes on. And only root, nginx and the master connect to qBittorrent's; to Jellyfin's and FileBrowser Quantum's,
+# whose logins nginx limits, the system's accounts do too (a webhook), but no other account that logs in
+
+#shellcheck source=sources/functions/utils
+. /etc/swizzin/sources/functions/utils
+#shellcheck source=sources/functions/units
+. /etc/swizzin/sources/functions/units
+
+local_guard_file=/var/lib/swizzin/local-guard.nft
+local_guard_unit=/etc/systemd/system/swizzin-local-guard.service
+local_guard_nft_dropin=/etc/systemd/system/nftables.service.d/swizzin-local-guard.conf
+
+# _local_guard_entries [<app>...]: prints "<port> <account that answers on it> <guard|login>" for each port of the apps
+# installed, running, or being installed (<app>). guard: only root, nginx and the master connect to it; login: the system's
+# accounts too. A subshell: the app helpers it sources stay out of the caller
+function _local_guard_entries() (
+    local app port master
+    master=$(_get_master_username)
+    for app in qbittorrent filebrowserquantum jellyfin; do
+        [[ -f /install/.$app.lock || " $* " == *" $app "* ]] || systemctl -q is-active "$(app_unit "$app")" || continue
+        # shellcheck source=/dev/null
+        . "/etc/swizzin/sources/functions/$app"
+        case $app in
+            qbittorrent) echo "$(qbittorrent_webui_setting "$master" Port) $master guard" ;;
+            filebrowserquantum) echo "$(yaml_port "$(_fbq_config)") $master login" ;;
+            *) for port in $(jellyfin_ports); do echo "$port jellyfin login"; done ;;
+        esac
+    done
+)
+
+# _local_guard_rules [<app>...]: prints the rules of _local_guard_entries' ports as nft reads them, nothing without a port.
+# What is allowed is accepted, then the rest dropped: meta skuid matches nothing on a packet without a socket (a SYN-ACK sent
+# with a syncookie), which a != test would let through
+function _local_guard_rules() {
+    local port account mode uid master_uid uid_min uid_max system clients rules=''
+    master_uid=$(id -u "$(_get_master_username)")
+    uid_min=$(awk '$1 == "UID_MIN" {print $2}' /etc/login.defs)
+    uid_max=$(awk '$1 == "UID_MAX" {print $2}' /etc/login.defs)
+    # not the uids above 65535, which any account can take in a user namespace
+    system="0-$((${uid_min:-1000} - 1))"
+    ((${uid_max:=60000} >= 65535)) || system+=", $((uid_max + 1))-65535"
+    while read -r port account mode; do
+        # the port comes from a settings file: below 1024, the rule could close nginx or SSH
+        { _valid_port "$port" && ((10#$port >= 1024)) && uid=$(id -u "$account" 2> /dev/null); } || continue
+        clients="0, $(id -u www-data), ${master_uid}"
+        [[ $mode == guard ]] || clients="${system}, ${master_uid}"
+        # a connection from this server (to 127.0.0.1 or to its own address) goes out through lo, its SYN with its
+        # process's uid
+        rules+="
+        # port ${port}: ${account}
+        oifname \"lo\" tcp flags & (syn | ack) == syn tcp dport ${port} meta skuid { ${clients} } accept
+        oifname \"lo\" tcp flags & (syn | ack) == syn tcp dport ${port} reject with tcp reset
+        oifname \"lo\" tcp flags & (syn | ack) == syn | ack tcp sport ${port} meta skuid { 0, ${uid} } accept
+        oifname \"lo\" tcp flags & (syn | ack) == syn | ack tcp sport ${port} drop"
+    done < <(_local_guard_entries "$@")
+    [[ -z $rules ]] || cat << RULES
+# Written by swizzin (local_guard_update), again at each box update: edits here are lost
+table inet swizzin_local
+delete table inet swizzin_local
+table inet swizzin_local {
+    chain output {
+        type filter hook output priority filter; policy accept;${rules}
+    }
+}
+RULES
+}
+
+# local_guard_update [<app>...]: writes the rules of the local ports (_local_guard_rules), the <app>s being installed
+# counted, to $local_guard_file, checked by nft, and loads them through swizzin-local-guard.service, which loads them again at
+# each boot before the network and the apps start. Only the table inet swizzin_local changes: the other rules (fail2ban,
+# Docker, the admin's) stay. With no port, takes the table, the file and the unit away. Call it before an app's first start,
+# and after a change of the ports. Warns, and returns 1, when the rules cannot be loaded
+# shellcheck disable=SC2120 # its arguments are optional
+function local_guard_update() {
+    local rules tmp nft
+    rules=$(_local_guard_rules "$@")
+    if [[ -z $rules ]]; then
+        _local_guard_off
+        return 0
+    fi
+    # masked: its own unit, started, would load /etc/nftables.conf, which flushes every table. In a subshell, so an apt
+    # failure cannot end the caller
+    command -v nft > /dev/null || (apt_install_masked nftables -- nftables)
+    nft=$(command -v nft) || {
+        echo_warn "nftables could not be installed: every local account can reach the apps' ports on 127.0.0.1, and take those nginx sends logins to"
+        return 1
+    }
+    mkdir -p "${local_guard_file%/*}"
+    tmp=$(mktemp "${local_guard_file%/*}/.local-guard.XXXXXX") || return 1
+    printf '%s\n' "$rules" > "$tmp"
+    # shellcheck disable=SC2154 # log is exported by globals.sh
+    if ! "$nft" -c -f "$tmp" >> "$log" 2>&1; then
+        rm -f "$tmp"
+        echo_warn "nftables refused the rules that keep other local accounts off the apps' ports (see $log): they reach them on 127.0.0.1"
+        return 1
+    fi
+    mv -f "$tmp" "$local_guard_file"
+    _local_guard_unit_write "$nft"
+    if ! systemctl restart swizzin-local-guard >> "$log" 2>&1; then
+        echo_warn "Could not load ${local_guard_file} (journalctl -u swizzin-local-guard): every local account reaches the apps' ports on 127.0.0.1"
+        return 1
+    fi
+}
+
+# _local_guard_unit_write <nft>: writes and enables swizzin-local-guard.service, which loads $local_guard_file with <nft>
+# before the network is up, and the drop-in $local_guard_nft_dropin, which loads it again each time nftables.service
+# starts, reloads or stops: /etc/nftables.conf, and the stop, flush every table
+function _local_guard_unit_write() {
+    local unit dropin changed=
+    unit=$(
+        cat << UNIT
+[Unit]
+Description=swizzin: only their own account answers on the apps' local ports
+DefaultDependencies=no
+Wants=network-pre.target
+Before=network-pre.target shutdown.target
+Conflicts=shutdown.target
+After=nftables.service
+RequiresMountsFor=${local_guard_file%/*}
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=$1 -f ${local_guard_file}
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=sysinit.target
+UNIT
+    )
+    # "-": nftables' own start or stop never fails for it
+    dropin=$(printf '%s\n' '[Service]' "ExecStartPost=-$1 -f ${local_guard_file}" "ExecReload=-$1 -f ${local_guard_file}" "ExecStopPost=-$1 -f ${local_guard_file}")
+    if [[ $(cat "$local_guard_unit" 2> /dev/null) != "$unit" ]]; then
+        printf '%s\n' "$unit" > "$local_guard_unit"
+        changed=1
+    fi
+    if [[ $(cat "$local_guard_nft_dropin" 2> /dev/null) != "$dropin" ]]; then
+        mkdir -p "${local_guard_nft_dropin%/*}"
+        printf '%s\n' "$dropin" > "$local_guard_nft_dropin"
+        changed=1
+    fi
+    [[ -z $changed ]] || systemctl daemon-reload
+    # not when it is: each enable has systemd read all its units again
+    systemctl -q is-enabled swizzin-local-guard 2> /dev/null || systemctl enable -q swizzin-local-guard >> "$log" 2>&1
+}
+
+# _local_guard_off: takes the table, its file, its unit and nftables.service's drop-in away, when there are some
+function _local_guard_off() {
+    [[ -f $local_guard_unit || -f $local_guard_file || -f $local_guard_nft_dropin ]] || return 0
+    systemctl disable -q --now swizzin-local-guard >> "$log" 2>&1
+    rm -f "$local_guard_unit" "$local_guard_file" "$local_guard_nft_dropin"
+    rmdir "${local_guard_nft_dropin%/*}" 2> /dev/null
+    systemctl daemon-reload
+    if command -v nft > /dev/null; then nft delete table inet swizzin_local > /dev/null 2>&1; fi
+    return 0
+}

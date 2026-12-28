@@ -1,0 +1,129 @@
+#!/bin/bash
+# rTorrent: libtorrent and rTorrent builds, its port range, its socket's ACL
+
+#shellcheck source=sources/functions/utils
+. /etc/swizzin/sources/functions/utils
+#shellcheck source=sources/functions/fpm
+. /etc/swizzin/sources/functions/fpm
+
+# The rTorrent release swizzin builds, and the libtorrent of the same version, with the sha256 of their GitHub source
+# archives: root builds and installs them (CONTRIBUTING, "Updating pinned build sources")
+rtorrent_version=0.16.32
+rtorrent_sha256=54d3128e19099b90823cbc048f9dae589af7470b0e77ce9c3174a5caa688dfb3
+libtorrent_rakshasa_sha256=a49cbb1178dbfbceebbefb49a7a9a9a0eeef805b29d05513222c24d9652e2cab
+
+# rtorrent_port_range: sets port and portend to the 101 ports of a new rTorrent: a block from 33000 up, above port()'s ranges,
+# that no TCP socket listens on. Warns and fails when no block is left
+# shellcheck disable=SC2034 # read by the caller
+function rtorrent_port_range() {
+    read -r port portend < <(ss -Htln | awk '{sub(/.*:/, "", $4); used[$4]} END {
+        for (s = 33000; s + 100 <= 65535; s += 101) {
+            free = 1
+            for (p in used) if (p + 0 >= s && p + 0 <= s + 100) free = 0
+            if (free) print s, s + 100
+        }
+    }' | shuf -n 1) && return 0
+    echo_warn "No port range is left for rTorrent"
+    return 1
+}
+
+# depends_rtorrent: installs what rTorrent runs and is built with
+function depends_rtorrent() {
+    apt_install screen zip unzip build-essential automake libtool pkg-config autoconf-archive \
+        libssl-dev zlib1g-dev libcurl4-openssl-dev libncurses-dev curl mediainfo mktorrent
+    install_fpm
+}
+
+# build_rtorrent: builds libtorrent and rTorrent $rtorrent_version and packages them in /root/dist. The installed ones stay until
+# install_rtorrent. Exits on failure
+function build_rtorrent() {
+    local staged
+    build_prepare rTorrent 1024
+    rtorrent_cxxflags="-w -pipe -O2"
+    if (($(nproc) >= 8)); then rtorrent_cxxflags="-w -pipe -O3"; fi
+    # link time optimization, too slow with fewer cores
+    if (($(nproc) >= 4)); then rtorrent_cxxflags+=" -flto=${build_jobs}"; fi
+    _rakshasa_build libtorrent libtorrent-rakshasa "$libtorrent_rakshasa_sha256" --enable-aligned
+    # rTorrent is built against that libtorrent, not the one of the rTorrent installed now. Without its .la file, by which
+    # libtool would take the installed one's library, or write the build folder in rTorrent. The library path is for the
+    # test programs configure runs
+    staged=$rakshasa_tmp/dist/usr
+    rm -f "$staged"/lib/*.la
+    sed -i "s|^prefix=.*|prefix=${staged}|" "$staged/lib/pkgconfig/libtorrent.pc"
+    PKG_CONFIG_PATH=$staged/lib/pkgconfig CPPFLAGS=-I$staged/include LD_LIBRARY_PATH=$staged/lib \
+        _rakshasa_build rtorrent rtorrent "$rtorrent_sha256" --with-xmlrpc-tinyxml2
+}
+
+# install_rtorrent: installs what build_rtorrent packaged, in place of the installed packages. Exits on failure
+function install_rtorrent() {
+    echo_progress_start "Installing rTorrent ${rtorrent_version}"
+    install_deb libtorrent-rakshasa "$rtorrent_version"
+    install_deb rtorrent "$rtorrent_version" hold
+    ldconfig >> "$log" 2>&1
+    echo_progress_done
+    # the distribution's library, of the same version as the build's, would be loaded before it. In a subshell: apt can exit
+    (remove_rtorrent 'libtorrent[0-9]*') || echo_warn "Could not remove the distribution's libtorrent (see $log), which rTorrent no longer uses: apt remove it"
+}
+
+# _rakshasa_build <libtorrent|rtorrent> <package> <sha256> <configure option>...: downloads that project at $rtorrent_version,
+# builds it with the admin's patch /root/<package>-<version>.patch, leaves its files in $rakshasa_tmp/dist and packages them
+# (build_deb). Exits on failure
+function _rakshasa_build() {
+    local name=$1 package=$2 sha256=$3
+    shift 3
+    { rakshasa_tmp=$(build_mktemp) && mkdir "$rakshasa_tmp/src"; } || {
+        echo_error "Could not create a build folder for ${name}"
+        exit 1
+    }
+    tmp_cleanup_add "$rakshasa_tmp"
+    release_fetch "${name} ${rtorrent_version}" "https://github.com/rakshasa/${name}/archive/refs/tags/v${rtorrent_version}.tar.gz" "$rakshasa_tmp/src.tar.gz" "$sha256"
+    { tar -xzf "$rakshasa_tmp/src.tar.gz" -C "$rakshasa_tmp/src" --strip-components=1 --no-same-owner >> "$log" 2>&1 && cd "$rakshasa_tmp/src"; } || {
+        echo_error "Could not unpack ${name} ${rtorrent_version}, see $log"
+        exit 1
+    }
+    apply_root_patch "${package}-${rtorrent_version}.patch" "$package"
+
+    echo_progress_start "Building ${name} ${rtorrent_version} from source"
+    autoreconf -vfi >> "$log" 2>&1
+    if ! { ./configure --prefix=/usr "$@" &&
+        TMPDIR=$rakshasa_tmp make -j"$build_jobs" CXXFLAGS="$rtorrent_cxxflags" &&
+        make DESTDIR="$rakshasa_tmp/dist" install; } >> "$log" 2>&1; then
+        echo_error "Could not build ${name} ${rtorrent_version}, see $log"
+        exit 1
+    fi
+    build_deb "$package" "$rtorrent_version" "$rakshasa_tmp/dist" "${package} compiled by swizzin"
+    cd /tmp || exit 1
+    rm -rf "$rakshasa_tmp"/src*
+    echo_progress_done
+}
+
+# remove_rtorrent [<package or pattern>...]: removes the installed rTorrent packages: swizzin's builds, or the ones given. Only installed ones: apt stops on a package it does not know
+# (libtorrent-rakshasa is in no repository)
+function remove_rtorrent() {
+    local pkgs
+    (($#)) || set -- rtorrent libtorrent-rakshasa
+    mapfile -t pkgs < <(dpkg-query -W -f='${db:Status-Status} ${Package}\n' "$@" 2> /dev/null | awk '$1 == "installed" {print $2}')
+    ((${#pkgs[@]})) || return 0
+    apt_remove "${pkgs[@]}"
+}
+
+# rtorrent_socket_acl <user>: rTorrent runs any command its socket is sent, as its user: only they reach it, their ruTorrent
+# included, which runs as them. Named entries on /run/<user>, kept by tmpfiles at boot, whose default entries the socket
+# recreated at each start inherits. Root, who reaches it anyway, has one: the g+w rTorrent gives the socket at each start
+# (.rtorrent.rc) then only widens the mask, never the user's group. As the user: they could have swapped the socket for a link
+function rtorrent_socket_acl() {
+    local u=$1 line f s=/run/${1}/.rtorrent.sock
+    f=$(_user_tmpfiles "$u")
+    line="a+ /run/${u} - - - - u:root:x,d:u:root:rw"
+    [[ -f $f ]] || echo "D /run/${u} 0750 ${u} ${u} -" > "$f"
+    if ! grep -qxF "$line" "$f"; then
+        # tmpfiles takes one line per path and kind
+        sed -i "\|^a+ /run/${u} |d" "$f"
+        echo "$line" >> "$f"
+    fi
+    systemd-tmpfiles --create "$f" >> "$log" 2>&1
+    (
+        cd / || exit
+        if [[ -S $s ]]; then runuser -u "$u" -- setfacl -P -m "g::r-x,u:root:rw" "$s"; fi
+    ) >> "$log" 2>&1
+}

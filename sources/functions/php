@@ -1,0 +1,36 @@
+#!/bin/bash
+# PHP-FPM, whose ruTorrent runs in a pool of its own: restart it, the installed version, swizzin's php.ini settings
+
+# restart_php_fpm: restarts the PHP-FPM of php_service_version, and ruTorrent's with it (PartOf)
+function restart_php_fpm() {
+    version=$(php_service_version)
+    serv="php${version}-fpm.service"
+    echo_log_only "Restarting $serv"
+    # shellcheck disable=SC2154 # log is exported by globals.sh
+    systemctl restart "$serv" >> "$log" 2>&1
+}
+
+# php_service_version: prints the version of the newest PHP-FPM installed, such as 8.4
+function php_service_version() {
+    local units=(/lib/systemd/system/*php*fpm*)
+    printf '%s\n' "${units[@]##*/}" | sort | tail -1 | grep -o -P '(?<=php).*(?=-fpm)'
+}
+
+# php_fpm_settings <version>: sets swizzin's php.ini values (upload sizes, memory, OPcache) and the pool of PHP <version>
+# (env[PATH], a socket for nginx's account and not its group, in which an admin may have put users), where they still have
+# the distribution's default; true when it changed a file
+function php_fpm_settings() {
+    local ini=/etc/php/$1/fpm/php.ini pool=/etc/php/$1/fpm/pool.d/www.conf
+    # post_max_size, the whole request, must exceed upload_max_filesize, one file in it
+    local edits=(-e "s/^post_max_size = 8M/post_max_size = 100M/"
+        -e "s/upload_max_filesize = 2M/upload_max_filesize = 92M/"
+        -e "s/^memory_limit = 128M/memory_limit = 768M/"
+        -e "s/;cgi.fix_pathinfo=1/cgi.fix_pathinfo=0/"
+        -e "s/;opcache.revalidate_freq=2/opcache.revalidate_freq=240/")
+    local pool_edits=(-e "s/;env\[PATH\]/env[PATH]/g" -e "s/^listen\.group = www-data$/listen.group = root/")
+    if sed "${edits[@]}" "$ini" 2> /dev/null | cmp -s - "$ini" && sed "${pool_edits[@]}" "$pool" 2> /dev/null | cmp -s - "$pool"; then
+        return 1
+    fi
+    sed -i "${edits[@]}" "$ini"
+    sed -i "${pool_edits[@]}" "$pool"
+}

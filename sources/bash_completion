@@ -1,0 +1,84 @@
+#!/bin/bash
+#
+# ln -s /etc/swizzin/sources/bash_completion /etc/bash_completion.d/box (scripts/update/bash_completion.sh)
+#
+# _box_installed <folder>...: the apps with a lock in /install and a script in one of these folders of scripts/, which
+# leaves out the locks of apps box no longer has
+_box_installed() {
+    local lock app dir
+    for lock in /install/.*.lock; do
+        [[ -f $lock ]] || continue
+        app=${lock#/install/.}
+        app=${app%.lock}
+        for dir in "$@"; do
+            if [[ -f /etc/swizzin/scripts/$dir/$app.sh ]]; then
+                echo "$app"
+                break
+            fi
+        done
+    done
+}
+
+# _box_scripts <folder>: the apps with a script in that folder of scripts/
+_box_scripts() {
+    local script
+    for script in "/etc/swizzin/scripts/$1"/*.sh; do
+        script=${script##*/}
+        echo "${script%.sh}"
+    done
+}
+
+# _box_user: the swizzin user, from root's password file: nothing for an account that cannot read it
+_box_user() {
+    cut -d: -f1 /root/.master.info 2> /dev/null
+}
+
+_command_complete() {
+    local cur sub_cmd
+    cur=${COMP_WORDS[COMP_CWORD]}
+    sub_cmd=${COMP_WORDS[1]}
+
+    case ${COMP_CWORD} in
+        1)
+            mapfile -t COMPREPLY < <(compgen -W "install remove chpasswd fix-downloads media-access update upgrade test logs status rtx list uninstall help" -- "${cur}")
+            ;;
+        *)
+            case ${sub_cmd} in
+                install)
+                    mapfile -t COMPREPLY < <(compgen -W "$(_box_scripts install)" -- "${cur}")
+                    ;;
+                remove)
+                    # what box remove can remove: a lock and its remove script
+                    mapfile -t COMPREPLY < <(compgen -W "$(_box_installed remove)" -- "${cur}")
+                    ;;
+                upgrade)
+                    mapfile -t COMPREPLY < <(compgen -W "--all --dev $(_box_scripts upgrade)" -- "${cur}")
+                    ;;
+                update)
+                    mapfile -t COMPREPLY < <(compgen -W "--dev" -- "${cur}")
+                    ;;
+                test)
+                    # the installed apps with a test, or an install script (box test then says the app has no test)
+                    mapfile -t COMPREPLY < <(compgen -W "$(_box_installed tests install)" -- "${cur}")
+                    ;;
+                logs)
+                    # an installed app, as for test
+                    if ((COMP_CWORD == 2)); then
+                        mapfile -t COMPREPLY < <(compgen -W "$(_box_installed tests install)" -- "${cur}")
+                    else
+                        mapfile -t COMPREPLY < <(compgen -W "-f -n" -- "${cur}")
+                    fi
+                    ;;
+                status)
+                    ((COMP_CWORD == 2)) && mapfile -t COMPREPLY < <(compgen -W "--refresh" -- "${cur}")
+                    ;;
+                chpasswd | fix-downloads)
+                    ((COMP_CWORD == 2)) && mapfile -t COMPREPLY < <(compgen -W "$(_box_user)" -- "${cur}")
+                    ;;
+                *) ;;
+            esac
+            ;;
+    esac
+}
+# complete -o nosort -F _command_complete box
+complete -F _command_complete box

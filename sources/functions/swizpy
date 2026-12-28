@@ -1,0 +1,16 @@
+#!/bin/bash
+# swizpy: runs swizzin's Python helpers (sources/python): password hashes and app logins (swizlogin), XML values (swizxml), kept settings (swizconf), a tree given to root (swizown)
+
+# swizpy <module> [args]: runs sources/python/<module>.py as root, isolated (-I: no module from the current folder,
+# no PYTHON* variable). Its stdin, output and exit code are the script's
+function swizpy() {
+    python3 -I "/etc/swizzin/sources/python/${1}.py" "${@:2}"
+}
+export -f swizpy
+
+# xml_value <tag>...: prints the text of the first <tag> element of the XML document on stdin, entities decoded. Nothing, and a failure, when there is none. Several: one line each, in their
+# order, empty when there is none, with one start of Python: mapfile -t values < <(xml_value <tag> <tag> <<< "$xml")
+function xml_value() {
+    swizpy swizxml "$@"
+}
+export -f xml_value

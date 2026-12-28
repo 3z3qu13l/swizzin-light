@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# units: the systemd unit of each app, and what swizdash's catalog knows of it, for box logs and box status, and the unit of
+# an app that runs as the master, written
+
+# app_unit <app>: prints the app's unit, nothing for an app without one (ffmpeg, ruTorrent). rTorrent and qBittorrent run as
+# an instance named after the master, the form swizdash's catalog knows them in
+function app_unit() {
+    case $1 in
+        rtorrent | qbittorrent) echo "$1@$(_get_master_username)" ;;
+        filebrowserquantum | jellyfin | nginx | swizdash | vsftpd) echo "$1" ;;
+        *) ;;
+    esac
+}
+
+# catalog_rows <jq array>: one line per app of swizdash's catalog (/opt/swizdash/catalog/apps.json), its id then the
+# array's fields, "" when unset, such as '[.paths.log]', separated by \x1f: not a space, so read keeps empty fields.
+# Nothing without swizdash
+function catalog_rows() {
+    [[ -f /opt/swizdash/catalog/apps.json ]] || return 0
+    jq -r ".apps[] | [.id] + ($1 | map(. // \"\" | tostring)) | join(\"\\u001f\")" /opt/swizdash/catalog/apps.json 2> /dev/null
+}
+
+# unit_write <unit> <user> <description> <ExecStart> [<[Service] line>...]: writes /etc/systemd/system/<unit>.service, a
+# program that runs as the user (%i for a template, <unit> ending in @), then reloads systemd. It writes media, so in any
+# folder of the user (unit_sandbox full), but never sees their keys (unit_hide_keys). The lines go last: one of them replaces
+# the setting above. Needs sources/functions/utils
+function unit_write() {
+    local unit=$1 user=$2 description=$3 exec=$4
+    shift 4
+    cat > "/etc/systemd/system/${unit}.service" << EOF
+[Unit]
+Description=${description}
+Wants=network-online.target
+After=network-online.target nss-lookup.target
+
+[Service]
+Type=exec
+User=${user}
+Group=${user}
+$(unit_sandbox full)
+$(unit_hide_keys "$user")
+ExecStart=${exec}
+Restart=on-failure
+RestartSec=10
+$(printf '%s\n' "$@")
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    systemctl daemon-reload
+}

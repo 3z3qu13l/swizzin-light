@@ -1,0 +1,10 @@
+#!/bin/bash
+# The Debian release of this server
+
+# _os_codename: prints its codename, bookworm or trixie, from /etc/os-release
+_os_codename() {
+    # shellcheck disable=SC1091 # /etc/os-release is the server's file, not in the repo
+    source /etc/os-release
+    printf '%s' "$VERSION_CODENAME"
+}
+export -f _os_codename
