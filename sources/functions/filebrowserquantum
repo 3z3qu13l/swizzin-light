@@ -1,0 +1,85 @@
+#!/bin/bash
+# FileBrowser Quantum helpers: its settings file, release download, the password of the master's account
+
+#shellcheck source=sources/functions/utils
+. /etc/swizzin/sources/functions/utils
+
+fbq_dir=/opt/filebrowserquantum
+fbq_bin=$fbq_dir/filebrowser
+
+function _fbq_config() {
+    echo "/home/$(_get_master_username)/.config/filebrowserquantum/config.yaml"
+}
+
+# yaml_port <file>: prints the port in the settings of an app of the master (a "  port: N" line), read as the master, who
+# owns the file. Fails unless it is a port number: it goes into nginx's config or a URL
+function yaml_port() {
+    local port
+    port=$(_as_user "$(_get_master_username)" sed -n 's/^  port: \([0-9]*\)$/\1/p' "$1" 2> /dev/null | head -n 1)
+    _valid_port "$port" || return 1
+    echo "$port"
+}
+
+# fbq_url: prints FileBrowser Quantum's local address, its base URL included, ending with a slash; fails when config.yaml,
+# read as the master, who owns it, has no valid port
+function fbq_url() {
+    local user conf port base
+    user=$(_get_master_username)
+    conf=$(_fbq_config)
+    port=$(yaml_port "$conf") || return 1
+    base=$(_as_user "$user" sed -n 's|^  baseURL: \(/[^ ]*\)$|\1|p' "$conf")
+    base=${base%/}
+    echo "http://127.0.0.1:${port}${base}/"
+}
+
+# _fbq_answers: waits up to 2 minutes, a database migration included, for FileBrowser Quantum to answer on its port,
+# under its base URL
+function _fbq_answers() {
+    local url
+    url=$(fbq_url) || return 1
+    wait_http "$url" 120 -f
+}
+
+# Downloads the latest FileBrowser Quantum release and swaps it in place of $fbq_dir (release_swap): the service, if
+# it runs, stops for the swap only. Exits on failure, the current version left in place, or put back with its database
+# when the new one does not answer after starting
+function filebrowserquantum_download_latest() {
+    local version new="${fbq_dir}.new"
+    # releases/latest is the newest stable release, the betas are tagged apart
+    version=$(github_latest_or_exit "FileBrowser Quantum" gtsteffaniak/filebrowser) || exit 1
+    rm -rf "$new"
+    tmp_cleanup_add "$new"
+    mkdir -p "$new"
+    release_fetch "FileBrowser Quantum ${version}" \
+        "https://github.com/gtsteffaniak/filebrowser/releases/download/${version}/linux-amd64-filebrowser" "$new/filebrowser" digest
+    chmod 755 "$new/filebrowser"
+    echo "${version#v}" > "$new/.swizzin-version"
+
+    # the new version may migrate the database on its first start
+    release_swap "FileBrowser Quantum" filebrowserquantum "$fbq_dir" "$version" "$(release_installed_version "$fbq_dir")" _fbq_answers \
+        "$(_get_master_username)" "$(dirname "$(_fbq_config)")" filebrowser.sqlite filebrowser.sqlite-wal filebrowser.sqlite-shm
+}
+
+# Sets the password of the master's FileBrowser Quantum account, an admin, creating it when missing.
+# The server holds its database: stop it first.
+function fbq_set_password() {
+    local user=$1 pass=$2
+    # empty: a missing or damaged .info, the account would take any password
+    if [[ -z $pass ]]; then
+        echo "FileBrowser Quantum: no password found for $user, refused" >> "$log"
+        return 1
+    fi
+    # the CLI trims what it reads: that account would never log in
+    # shellcheck disable=SC2055 # two different tests, a leading and a trailing space: || is meant
+    if [[ $pass != "${pass#[[:space:]]}" || $pass != "${pass%[[:space:]]}" ]]; then
+        echo "FileBrowser Quantum refuses a password that starts or ends with a space" >> "$log"
+        return 1
+    fi
+    # the CLI creates the database on its first run, with an admin: given this password, it generates none
+    printf '%s' "$pass" | FILEBROWSER_ADMIN_PASSWORD="$pass" runuser -u "$user" -- "$fbq_bin" -c "$(_fbq_config)" user set "$user" -a --password >> "$log" 2>&1
+}
+
+# filebrowserquantum_chpasswd <user> <password>: box chpasswd: the server holds its database
+function filebrowserquantum_chpasswd() {
+    while_stopped filebrowserquantum fbq_set_password "$1" "$2" || echo_warn "FileBrowser Quantum refused the password (see $log)"
+}

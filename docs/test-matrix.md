@@ -1,0 +1,39 @@
+# Test matrix
+
+What to test for each app, and what "it works" means for each `box` command. Never on a production server: use a test VM with a snapshot. Debian 13 first; Debian 12 for the install and test of the apps a change touches (older nginx, PHP and Qt).
+
+## What "it works" means
+
+- `box install <app>`: exits 0, `box test <app>` passes. Run again after a failure at any step, it ends the install. The app listens on 127.0.0.1 only, or on its public port for vsftpd.
+- `box upgrade <app>`: the app runs again on its settings and data. A failed upgrade leaves the former version running.
+- `box remove <app>`: exits 0, no unit in `systemctl --failed`, nothing left in `/etc/nginx/apps`, `/etc/systemd/system` and `/install`. It asks before deleting data (`<APP>_PURGE`, default no); the downloads always stay. A reinstall finds the kept data.
+- `box test <app>`: passes with the app running, fails with it stopped.
+- `box chpasswd <user>`: the new password opens SSH, the site and the apps marked below, the old one no longer does.
+
+## Matrix
+
+An empty cell: the command does nothing special there. A `—` cell: the command does not exist for that app.
+
+| App | Web | Upgrade | Remove | chpasswd | Env | Notes |
+|---|---|---|---|---|---|---|
+| ffmpeg | | — | ☐ | | | Refuses to be removed while ruTorrent is installed |
+| filebrowserquantum | `/filebrowserquantum/` | ☐ | ☐ | ☐ | `FILEBROWSERQUANTUM_PURGE` | A reinstall keeps `config.yaml`, only its port and address set anew, and its login turned on again (`noauth: true` goes); 20 wrong passwords in 10 minutes on a share ban the address (`fail2ban-client status swizzin-refused`) |
+| jellyfin | `/jellyfin/` | — | ☐ | ☐ | `JELLYFIN_PURGE` | Its admin is the swizzin user; chpasswd only warns; `127.0.0.1` is in `KnownProxies` of `/etc/jellyfin/network.xml`, next to the admin's own; until its first-run wizard is done, only root, nginx and the user reach its ports; box remove takes back the `box media-access` entries; answered no to the data question, `jellyfin-server` stays in dpkg `rc` state, since its purge deletes the library |
+| letsencrypt | | — | — | | `LE_*` | Needs a real domain name; behind a NAT, asks for the public address of the Cloudflare record (`LE_IP`); creates no lock, so `box test letsencrypt` runs only when named; vsftpd and swizdash get the certificate too |
+| nginx | site | ☐ | ☐ | | `apache2` (setup) | Installed before the first app; `box remove nginx` refuses while another app is installed, and copies `/etc/nginx` and `/etc/php` to `/root/nginx-saved-*`; 5 wrong site passwords in 10 minutes ban the address for 1 hour, never from SSH, its /64 over IPv6 (`nginx-http-auth-net6`); `access.log` shows `?***` for `curl -k 'https://127.0.0.1/x?apikey=secret'` |
+| qbittorrent | `/qbittorrent/` | ☐ | ☐ | ☐ | `LIBTORRENT_VERSION`, `LIBTORRENT_REBUILD`, `QBITTORRENT_PURGE` | Built on the server, both libtorrent branches; Debian 12 installs `qt6-swizzin`; a reinstall keeps the torrents and writes new settings |
+| rtorrent | | ☐ | ☐ | | `RTORRENT_REMOVE_CONFIRM` | Built on the server; box remove also removes ruTorrent (asks first; no keeps both and exits 10); `~/.rtorrent.rc` stays as `~/.rtorrent.rc.bak`; a failed build leaves the installed rTorrent running |
+| rutorrent | `/rutorrent/` | ☐ | ☐ | | `RUTORRENT_PURGE` | Needs rtorrent; also `box rtx`; runs as the user (`systemctl show -p User swizzin-rutorrent@<user>`); kept settings go to `/root/rutorrent-profiles.kept` and come back at the next install; an API client without `Origin` gets in, a page of another site does not |
+| swizdash | port 8444 | ☐ | ☐ | | `SWIZDASH_PURGE` | Its page installs vsftpd, ffmpeg, filebrowserquantum and rutorrent; it says that rtorrent, qbittorrent, jellyfin and letsencrypt ask questions and sends you to SSH: its catalog is shared with swizzin; an upgrade whose release does not answer puts the previous one back |
+| vsftpd | FTP 21 | — | ☐ | | | TLS 1.0 refused; 5 wrong passwords in 10 minutes ban the address for 1 hour; passive connections on TCP 32002-32101 |
+
+## Commands that are not about one app
+
+- `setup.sh`: attended, `--unattend`, `--env`; run again after a failure, it keeps the user.
+- `box update` twice in a row: the second one changes nothing and warns about nothing.
+- The local ports: `nft list table inet swizzin_local` holds qBittorrent's, FileBrowser Quantum's and Jellyfin's; `runuser -u nobody -- curl http://127.0.0.1:<qBittorrent's port>/` gets "Connection refused", also after a reboot.
+- `box media-access jellyfin <folder>`: Jellyfin reads the folder and what is added to it, not the rest of the home.
+- `box fix-downloads <user>` after an `mv` into `~/torrents/rtorrent`, ruTorrent installed: the file opens at `/rtorrent.downloads/`.
+- `box uninstall`: nothing left but the user, their home and what the command lists.
+
+Update this page in the same pull request as a change that makes a cell or a note wrong.

@@ -1,0 +1,299 @@
+#!/bin/bash
+# ruTorrent e(x)tras management
+
+function _check_for_rutorrent() {
+    if [ ! -f "/install/.rutorrent.lock" ]; then
+        echo_error "ruTorrent is not installed. Try installing ruTorrent first."
+        exit 1
+    fi
+}
+
+#shellcheck source=sources/globals.sh
+. /etc/swizzin/sources/globals.sh
+if [[ $1 =~ ^(help|-h|--help)$ ]]; then
+    echo "Usage: rtx [ install-plugin | remove-plugin | install-theme | remove-theme ] [ name ... ]"
+    echo "Installs or removes ruTorrent plugins and themes; without a subcommand it opens a menu. Short forms: itp, rmp, itt, rmt"
+    exit 0
+fi
+#shellcheck source=sources/functions/rutorrent
+. /etc/swizzin/sources/functions/rutorrent
+_check_for_rutorrent
+
+# ruTorrent is a git clone of the installed release: its own plugins and themes come back from it
+function _rtx_restore() {
+    local name=${1##*/}
+    # an empty name would restore the whole plugins folder
+    [[ $name =~ ^[A-Za-z0-9_.-]+$ && $name != . && $name != .. ]] || return 1
+    rutorrent_git cat-file -e "HEAD:$1" 2> /dev/null || return 1
+    # never reset the settings of an installed one
+    if [[ -e /srv/rutorrent/$1 ]]; then
+        echo_warn "${name} is already installed"
+        return 0
+    fi
+    # shellcheck disable=SC2154 # log is exported by globals.sh
+    rutorrent_git checkout HEAD -- "$1" >> "$log" 2>&1
+}
+
+# Plugins and themes are listed and restored from the ruTorrent git clone
+function _rtx_check_git() {
+    rutorrent_git rev-parse -q --verify HEAD > /dev/null || {
+        echo_error "/srv/rutorrent is not a git clone of ruTorrent, reinstall ruTorrent to use rtx"
+        exit 1
+    }
+}
+
+function _intro() {
+    whiptail --title "ruTorrent Extras Manager" --msgbox "Welcome to rtx! Using this script you can choose to install and remove the plugins and themes for ruTorrent. Use the arrow keys to navigate, spacebar to toggle the currently selected item and enter to continue." 15 50
+}
+
+function _function() {
+    function=$(whiptail --title "rtx" --menu "Choose an option:" --ok-button "Continue" --nocancel 12 50 3 \
+        Plugins "" \
+        Themes "" \
+        Exit "" 3>&1 1>&2 2>&3)
+
+    case $function in
+        Plugins | Themes)
+            _rtx_menu "$function"
+            ;;
+        Exit)
+            exit 0
+            ;;
+        *) ;;
+    esac
+}
+
+# what the menus and the subcommands run, with the names given to rtx
+declare -A actions=(["Install-Plugins"]=_itplugs ["Remove-Plugins"]=_rmplugs ["Install-Themes"]=_itthemes ["Remove-Themes"]=_rmthemes)
+
+# _rtx_menu <Plugins|Themes>: the menu that installs or removes them
+function _rtx_menu() {
+    function=$(whiptail --title "rtx" --menu "Choose an option:" --ok-button "Continue" --nocancel 12 50 4 \
+        Install "${1,,}" \
+        Remove "${1,,}" \
+        Back "" \
+        Exit "" 3>&1 1>&2 2>&3)
+
+    case $function in
+        Install | Remove)
+            "${actions["$function-$1"]}"
+            ;;
+        Back)
+            _function
+            ;;
+        Exit)
+            exit 0
+            ;;
+        *) ;;
+    esac
+}
+
+# _rtx_choose <Plugins|Themes> <name>...: a checklist of these names, the choice in the array result. Fails on Cancel or
+# Esc: back to the menu, without going on with an empty choice
+function _rtx_choose() {
+    local title=$1 name choice options=()
+    shift
+    for name in "$@"; do
+        options+=("$name" '""')
+    done
+    choice=$(whiptail --title "Choose $title" --checklist --noitem --separate-output "Make some choices:" 15 46 7 "${options[@]}" 3>&1 1>&2 2>&3) || return 1
+    result=()
+    [[ -z $choice ]] || readarray -t result <<< "$choice"
+}
+
+# _rtx_apply <Plugins|Themes> <function> [<name>...]: runs the function, which installs or removes one, on each name given to
+# rtx, or on those chosen in a checklist of the array candidates, then goes back to the first menu. Fails when one failed
+function _rtx_apply() {
+    local title=$1 action=$2 name rc=0
+    shift 2
+    local names=("$@")
+    if ((!$#)); then
+        _rtx_choose "$title" "${candidates[@]}" || {
+            _rtx_menu "$title"
+            return
+        }
+        names=("${result[@]}")
+    fi
+    for name in "${names[@]}"; do
+        "$action" "$name" || rc=1
+    done
+    if [[ $action == _rtx_install_* ]]; then rutorrent_perms; fi
+    rutorrent_php_restart
+    (($#)) || _function
+    return "$rc"
+}
+
+# _rtx_remove <plugin|theme> <folder> <name>: deletes it, one of the array candidates only: another name, or an empty one,
+# could point rm at another folder
+function _rtx_remove() {
+    local i
+    for i in "${candidates[@]}"; do
+        [[ $i == "$3" ]] || continue
+        echo_info "Removing $3"
+        rm -rf "${2:?}/${3:?}"
+        return 0
+    done
+    echo_error "'$3' is not an installed $1 rtx can remove"
+    return 1
+}
+
+# _itplugs [<name>...]
+function _itplugs() {
+    local i plugs
+    _rtx_check_git
+    tag=$(rutorrent_git describe --tags --abbrev=0)
+    # the plugins shipped with the installed ruTorrent but the ones its install drops on purpose,
+    # then the third party ones it does not ship
+    readarray -t plugs < <(rutorrent_git ls-tree --name-only HEAD plugins/ | sed 's|^plugins/||' | grep -vx -e _cloudflare -e dump)
+    for i in filemanager filemanager-media ratiocolor; do
+        [[ " ${plugs[*]} " == *" $i "* ]] || plugs+=("$i")
+    done
+    _rtx_not_in /srv/rutorrent/plugins "${plugs[@]}"
+    _rtx_apply Plugins _rtx_install_plugin "$@"
+}
+
+# _rtx_not_in <folder> <name>...: sets candidates to the names that are not installed there
+function _rtx_not_in() {
+    local dir=$1 name
+    shift
+    candidates=()
+    for name in "$@"; do
+        [[ -d $dir/$name ]] || candidates+=("$name")
+    done
+}
+
+function _rtx_install_plugin() {
+    echo_info "Installing $1"
+    case "$1" in
+        filemanager | filemanager-media | ratiocolor)
+            if [[ -e /srv/rutorrent/plugins/$1 ]]; then
+                echo_warn "$1 is already installed"
+            else
+                case $1 in
+                    # as the ruTorrent install does
+                    filemanager) rutorrent_fm_clone ;;
+                    filemanager-media) rutorrent_fm_media_install ;;
+                    ratiocolor) rutorrent_ratiocolor_install ;;
+                    *) ;;
+                esac || {
+                    echo_error "Could not install $1"
+                    return 1
+                }
+            fi
+            ;;
+        *)
+            if ! _rtx_restore "plugins/$1"; then
+                echo_error "$1 is not a plugin of ruTorrent ${tag}"
+                return 1
+            fi
+            case $1 in
+                create)
+                    rutorrent_plugin_confs
+                    ;;
+                geoip)
+                    rutorrent_plugin_confs
+                    if rutorrent_geoip_wanted; then rutorrent_geoip_setup; fi
+                    ;;
+                spectrogram)
+                    rutorrent_plugin_confs
+                    # in a subshell: apt_install exits on failure, and the other plugins still need rutorrent_perms
+                    (apt_install sox)
+                    ;;
+                *) ;;
+            esac
+            ;;
+    esac
+}
+
+# _rmplugs [<name>...]
+function _rmplugs() {
+    local i
+    candidates=()
+    # the installed plugins, but ruTorrent's libraries (_task, _getdir...), httprpc, through which the web UI
+    # and external clients (phone apps) reach rTorrent, and geoip-dbip, removed with geoip
+    for i in /srv/rutorrent/plugins/*/; do
+        [[ -d $i ]] || continue
+        i=${i%/}
+        i=${i##*/}
+        [[ $i == _* || $i == httprpc || $i == geoip-dbip ]] && continue
+        candidates+=("$i")
+    done
+    _rtx_apply Plugins _rtx_remove_plugin "$@"
+}
+
+function _rtx_remove_plugin() {
+    _rtx_remove plugin /srv/rutorrent/plugins "$1" || return 1
+    case $1 in
+        geoip)
+            rutorrent_geoip_remove
+            ;;
+        *) ;;
+    esac
+}
+
+themes_dir=/srv/rutorrent/plugins/theme/themes
+themes=(Acid Blue club-QuickBox Dark DarkBetter Excel MaterialDesign Oblivion OblivionBlue)
+
+# _itthemes [<name>...]
+function _itthemes() {
+    _rtx_check_git
+    if [[ ! -d $themes_dir ]]; then
+        echo_error "The theme plugin is not installed: install it before a theme"
+        return 1
+    fi
+    _rtx_not_in "$themes_dir" "${themes[@]}"
+    _rtx_apply Themes _rtx_install_theme "$@"
+}
+
+function _rtx_install_theme() {
+    echo_info "Installing $1"
+    if [[ $1 == club-QuickBox ]]; then
+        if [[ -e $themes_dir/$1 ]]; then
+            echo_warn "$1 is already installed"
+        else
+            rutorrent_club_quickbox
+        fi
+    elif [[ " ${themes[*]} " != *" $1 "* ]]; then
+        echo_error "$1 is invalid"
+        return 1
+    elif ! _rtx_restore "plugins/theme/themes/$1"; then
+        echo_error "$1 is not a theme of the installed ruTorrent"
+        return 1
+    fi
+}
+
+# _rmthemes [<name>...]
+function _rmthemes() {
+    local i
+    candidates=()
+    for i in "${themes[@]}"; do
+        [[ ! -d $themes_dir/$i ]] || candidates+=("$i")
+    done
+    _rtx_apply Themes _rtx_remove_theme "$@"
+}
+
+function _rtx_remove_theme() {
+    _rtx_remove theme "$themes_dir" "$1"
+}
+
+case "$1" in
+    "")
+        _intro
+        _function
+        exit 0
+        ;;
+    install-plugin | itp) action=Install-Plugins ;;
+    remove-plugin | rmp) action=Remove-Plugins ;;
+    install-theme | itt) action=Install-Themes ;;
+    remove-theme | rmt) action=Remove-Themes ;;
+    *)
+        echo_error "Invalid command: $1"
+        exit 1
+        ;;
+esac
+if [[ -z $2 ]]; then
+    what=${action#*-}
+    echo_error "You must choose some ${what,,}"
+    exit 1
+fi
+"${actions[$action]}" "${@:2}" || exit 1

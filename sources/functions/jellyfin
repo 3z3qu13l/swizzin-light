@@ -1,0 +1,84 @@
+#!/bin/bash
+# Jellyfin: its first-run wizard, finished with the master as admin, its address and its local ports
+
+#shellcheck source=sources/functions/utils
+. /etc/swizzin/sources/functions/utils
+
+jellyfin_xml=/etc/jellyfin/network.xml
+# its certificate, for its own HTTPS port (8920)
+# shellcheck disable=SC2034 # read by the scripts that source this file
+jellyfin_pfx=/etc/jellyfin/swizzin.pfx
+jellyfin_client='MediaBrowser Client="swizzin", Device="swizzin", DeviceId="swizzin", Version="1"'
+
+# _jellyfin_api: prints Jellyfin's address on this server, its base URL included
+function _jellyfin_api() {
+    echo "https://127.0.0.1:8920$(_read_owned "$jellyfin_xml" | xml_value BaseUrl 2> /dev/null)"
+}
+
+# jellyfin_ports: prints the ports it listens on, plain HTTP then HTTPS, each its default without a valid one in network.xml
+function jellyfin_ports() {
+    local ports=()
+    mapfile -t ports < <(_read_owned "$jellyfin_xml" | xml_value InternalHttpPort InternalHttpsPort 2> /dev/null)
+    _valid_port "${ports[0]}" || ports[0]=8096
+    _valid_port "${ports[1]}" || ports[1]=8920
+    printf '%s\n' "${ports[0]}" "${ports[1]}"
+}
+
+# _jellyfin_login <API URL> <user> <password>: logs in and prints the answer: .AccessToken, .User
+function _jellyfin_login() {
+    # shellcheck disable=SC2016 # the $ is jq's
+    printf '%s' "$3" | jq -Rs --arg n "$2" '{Username: $n, Pw: .}' |
+        curl -sfk --max-time 10 -H "Authorization: ${jellyfin_client}" -H 'Content-Type: application/json' --data-binary @- \
+            "$1/Users/AuthenticateByName"
+}
+
+# jellyfin_finish_wizard: finishes the first-run wizard with the master's credentials, waiting up to 5 minutes for a first
+# start: /jellyfin in nginx has no password (Jellyfin has its own logins), and whoever finishes it is admin. swizdb
+# jellyfin/new: it had no data before its install, so a wizard already finished was finished by someone else. Fails then, when
+# the wizard stays open and when Jellyfin is stopped. The password goes on stdin, never on a command line, and only to
+# Jellyfin's own port
+function jellyfin_finish_wizard() {
+    local api finished='' end=$((SECONDS + 300)) user pw login call json=(-H 'Content-Type: application/json')
+    systemctl -q is-active jellyfin || return 1
+    api=$(_jellyfin_api)
+    # -k: the certificate is self-signed, and this only talks to 127.0.0.1
+    until finished=$(curl -sfk --max-time 10 "$api/System/Info/Public" | jq -r '.StartupWizardCompleted' 2> /dev/null) &&
+        [[ -n $finished ]] || ((SECONDS >= end)); do
+        sleep 2
+    done
+    if [[ $finished == true ]]; then
+        swizdb get jellyfin/new > /dev/null 2>&1 || return 0
+        echo_warn "Someone else finished Jellyfin's setup before swizzin: delete /var/lib/jellyfin and /etc/jellyfin before you install it again"
+        return 1
+    fi
+    user=$(_get_master_username)
+    pw=$(_get_user_password "$user")
+    call=(curl -sfk --max-time 10 -o /dev/null)
+    # shellcheck disable=SC2016 # the $ is jq's
+    [[ $finished == false && -n $pw ]] && unit_has_port jellyfin 8920 &&
+        "${call[@]}" "${json[@]}" -d '{"UICulture":"en-US","MetadataCountryCode":"US","PreferredMetadataLanguage":"en"}' "$api/Startup/Configuration" &&
+        "${call[@]}" "$api/Startup/User" &&
+        printf '%s' "$pw" | jq -Rs --arg n "$user" '{Name: $n, Password: .}' | "${call[@]}" "${json[@]}" --data @- "$api/Startup/User" &&
+        "${call[@]}" -X POST "$api/Startup/Complete" &&
+        # another account that answered the wizard at the same time could have put its own password last
+        login=$(_jellyfin_login "$api" "$user" "$pw") &&
+        jq -e '.User.Policy.IsAdministrator' <<< "$login" > /dev/null || return 1
+    "${call[@]}" -X POST -K <(printf 'header = "%s"\n' "$(_curl_quote "Authorization: ${jellyfin_client}, Token=\"$(jq -r .AccessToken <<< "$login")\"")") \
+        "$api/Sessions/Logout"
+    echo_info "Jellyfin's admin is ${user}, with the master password"
+    swizdb clear jellyfin/new > /dev/null 2>&1
+}
+
+# jellyfin_kept: before an install, true when an earlier one left its first-run wizard done, or a system.xml that cannot be
+# read: its admin is then checked, never taken for the one this install makes
+function jellyfin_kept() {
+    local xml
+    [[ -e /etc/jellyfin/system.xml ]] || return 1
+    xml=$(_read_owned /etc/jellyfin/system.xml) || return 0
+    [[ $xml == *'<IsStartupWizardCompleted>true</IsStartupWizardCompleted>'* ]]
+}
+
+# jellyfin_chpasswd: box chpasswd: swizzin does not change Jellyfin's accounts
+function jellyfin_chpasswd() {
+    echo_warn "Change the Jellyfin password in Jellyfin's settings too"
+}

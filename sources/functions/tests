@@ -1,0 +1,248 @@
+#!/usr/bin/env bash
+
+# All tests here are reusable per application
+# Test HAS TO `return 1` in case it fails.
+# If a function returns without specifying an exit/return code, it is assumed the test passed.
+
+# a test script run by hand, not from box test: its functions are not there yet. From box, globals.sh is not read
+# again, as it would set log back to swizzin.log
+#shellcheck source=sources/globals.sh
+declare -F echo_error > /dev/null || . /etc/swizzin/sources/globals.sh
+
+# check_service <unit>: fails, with a warning for each, unless the unit is enabled (it starts again after a reboot)
+# and active. A static unit counts as enabled. Sets fresh_until to a minute after
+# the service started, for _retry_fresh
+check_service() {
+    echo_log_only "Checking $1 service is enabled and active"
+    local unit=$1 started up ret=0
+    fresh_until=0
+    [[ $unit =~ \.(service|socket|timer|path|mount|target)$ ]] || unit+=.service
+    # left by an install that was killed before it ended (firststart_offline)
+    [[ -f /etc/systemd/system/$unit.d/swizzin-firststart.conf ]] &&
+        echo_warn "Only this server reaches $unit while /etc/systemd/system/$unit.d/swizzin-firststart.conf exists: an install did not finish. Delete it if the app has its login, then systemctl daemon-reload and systemctl restart $unit"
+    [[ -f /etc/systemd/system/$unit.d/swizzin-firststart-guard.conf ]] &&
+        echo_warn "The other local accounts are kept off $unit while /etc/systemd/system/$unit.d/swizzin-firststart-guard.conf exists: its install did not set its login"
+    systemctl -q is-enabled "$unit" 2> /dev/null || {
+        echo_warn "$unit is not enabled: it will not start after a reboot (systemctl enable $unit)"
+        ret=1
+    }
+    systemctl -q is-active "$1" || {
+        # shellcheck disable=SC2154 # log is exported by globals.sh
+        systemctl status "$1" >> "$log" 2>&1
+        echo_warn "$unit not active!"
+        return 1
+    }
+    # microseconds since boot, as /proc/uptime counts: no timezone to read wrong
+    started=$(systemctl show -p ActiveEnterTimestampMonotonic --value "$unit")
+    up=$(cut -d. -f1 /proc/uptime)
+    if [[ $started =~ ^[1-9][0-9]*$ && $up =~ ^[0-9]+$ ]] && ((up - started / 1000000 < 60)); then
+        fresh_until=$(($(date +%s) + 60 - (up - started / 1000000)))
+    fi
+    return "$ret"
+}
+
+# _retry_fresh <command...>: runs the check, then again every 2 seconds while the service check_service saw started less
+# than a minute ago: an app opens its port a few seconds after systemd calls it active (box test right after box install)
+_retry_fresh() {
+    until "$@"; do
+        (($(date +%s) < ${fresh_until:-0})) || return 1
+        sleep 2
+    done
+}
+
+# check_nginx [--open] <path>: fails unless https://127.0.0.1/<path> answers with the master's login, and asks for the site
+# password without one (check_nginx_auth). --open: nginx lets visitors in without the site password (the app has a login of
+# its own)
+check_nginx() {
+    local open=
+    if [[ $1 == --open ]]; then
+        open=true
+        shift
+    fi
+    echo_log_only "Checking if $1 is reachable via nginx"
+    _retry_fresh _curl_nginx "$1" >> "$log" 2>&1 || {
+        echo_warn "Querying https://127.0.0.1/$1 failed"
+        return 1
+    }
+    [[ -n $open ]] || check_nginx_auth "$1"
+}
+
+# _curl_nginx <path>: GETs https://127.0.0.1/<path> with the master's login
+_curl_nginx() {
+    _curl_user_config "$(_get_master_username)" | curl --connect-timeout 10 --max-time 30 -K - -sSfLk "https://127.0.0.1/$1" -o /dev/null
+}
+
+# check_nginx_auth <path>|<https URL>: fails unless https://127.0.0.1/<path> (or the URL, for an app on its own HTTPS
+# port), queried without a login, ends on nginx's 401 (its realm, not an app's own login): a conf that lost its
+# auth_basic leaves the app open to anyone
+check_nginx_auth() {
+    local out url=$1
+    [[ $url == https://* ]] || url=https://127.0.0.1/$1
+    echo_log_only "Checking that $url asks for the site password"
+    out=$(curl -sLk --connect-timeout 10 --max-time 30 -o /dev/null -D - -w '\n%{http_code}' "$url")
+    if [[ ${out##*$'\n'} == 401 && ${out,,} == *"www-authenticate: basic realm=\"what's the password?\""* ]]; then
+        return 0
+    fi
+    echo_warn "$url answered ${out##*$'\n'} without a login, the site password (401) expected"
+    return 1
+}
+
+# check_login_limit <name> <path>...: fails unless nginx slows down the login tries of an app at each
+# https://127.0.0.1/<path>, the ways the app takes to write its login URL (zone swizzin_login: 429 after a burst of 10). GETs
+# without a login: the app counts no refused one. From 127.0.0.2: the visitors of a tunnel on this server share the limit of
+# 127.0.0.1
+check_login_limit() {
+    local path i ret=0
+    for path in "${@:2}"; do
+        echo_log_only "Checking that nginx limits the login tries on /$path"
+        for ((i = 0; i < 15; i++)); do
+            [[ $(curl -sk --interface 127.0.0.2 --connect-timeout 10 --max-time 30 -o /dev/null -w '%{http_code}' "https://127.0.0.1/$path") == 429 ]] && continue 2
+        done
+        echo_warn "nginx does not limit the password tries of $1 on https://127.0.0.1/$path: run box upgrade nginx"
+        ret=1
+    done
+    return "$ret"
+}
+
+# check_f2b_jails <jail>...: fails when fail2ban runs one of these jails without the one that counts IPv6 networks
+# (f2b_jails_write), or bans nobody over IPv6 (f2b_jails_run). Passes without fail2ban
+check_f2b_jails() {
+    systemctl -q is-active fail2ban || return 0
+    #shellcheck source=sources/functions/fail2ban
+    . /etc/swizzin/sources/functions/fail2ban
+    f2b_jails_run "$@"
+}
+
+# check_port <port>: fails unless something listens on this TCP port
+check_port() {
+    echo_log_only "Checking if port $1 is open and listened to"
+    _retry_fresh _listens "$1" || {
+        echo_warn "Port $1 does not seem to be open"
+        return 1
+    }
+}
+
+# _listens <port>: true when a socket listens on this TCP port (lsof -i would also match an outgoing connection to it)
+_listens() {
+    [[ -n $(ss -Hltn "sport = :$1") ]]
+}
+
+# check_own_port <unit>: fails unless the unit's main process listens on a TCP port that answers HTTP (any status) on
+# 127.0.0.1: the app's own port, read from the process rather than its config
+check_own_port() {
+    echo_log_only "Checking that $1 answers on its own port"
+    _retry_fresh _unit_answers "$1" || {
+        echo_warn "$1 does not answer HTTP on a port of its own"
+        return 1
+    }
+}
+
+# _unit_answers <unit>: true when the first TCP port the unit's main process listens on answers HTTP on 127.0.0.1
+_unit_answers() {
+    local pid port
+    pid=$(systemctl show -p MainPID --value "$1")
+    [[ $pid =~ ^[1-9][0-9]*$ ]] || return 1
+    port=$(ss -Hltnp | awk -v p=",pid=$pid,fd=[0-9]+[)]" '$0 ~ p { sub(/.*:/, "", $4); print $4; exit }')
+    _valid_port "$port" || return 1
+    [[ $(curl -sk --connect-timeout 10 --max-time 30 -o /dev/null -w '%{http_code}' http://127.0.0.1:"$port"/) != 000 ]]
+}
+
+# local_base_url <port> <base>: prints http://127.0.0.1:<port>/<base>/, the base path as read from the app's config
+# (quotes and slashes trimmed; left out unless it is a plain path)
+local_base_url() {
+    local base=${2//[\'\"]/}
+    base=${base#/}
+    base=${base%/}
+    [[ $base =~ ^[A-Za-z0-9/_-]*$ ]] || base=
+    echo "http://127.0.0.1:${1}/${base:+$base/}"
+}
+
+# check_login_asked <name> <url> [<code> [<curl option>...]]: fails unless the app answers <code> (401 by default) at this
+# local URL to a request without its login, made as nobody, an account with no rights: as it would to another local account.
+# Give it only a URL where such a request is not counted as a refused login (qBittorrent bans after 5). Asked again while the
+# app does not answer yet (_nobody_get)
+check_login_asked() {
+    local code want=${3:-401}
+    code=$(_nobody_get "$2" "${@:4}")
+    [[ $code == "$want" ]] && return 0
+    if [[ $code == 000 ]]; then
+        echo_warn "$1 did not answer on $2"
+    else
+        echo_warn "$1 answered $code without a login on $2, $want expected"
+    fi
+    return 1
+}
+
+# _nobody_get <url> [<curl option>...]: prints the status of a GET as nobody, an account with no rights; as www-data, which
+# gets the same answer without a login, on a port only its owner, nginx and root reach (_local_guarded). Asked again every 2
+# seconds while there is no answer (000) or a 5xx, the app's own startup (Jellyfin answers 503 for a while), and its service
+# started less than a minute ago (check_service)
+_nobody_get() {
+    local code who=nobody
+    [[ $1 =~ ^https?://[^/]+:([0-9]+) ]] && _local_guarded "${BASH_REMATCH[1]}" && who=www-data
+    while
+        code=$(cd / && runuser -u "$who" -- curl -s --connect-timeout 10 --max-time 30 -o /dev/null -w '%{http_code}' "${@:2}" "$1")
+        [[ $code =~ ^(000|5..)$ ]] && (($(date +%s) < ${fresh_until:-0}))
+    do sleep 2; done
+    echo "$code"
+}
+
+# _local_guarded <port>: true when the loaded rules of local_guard_update (sources/functions/localguard) keep other
+# accounts off this port
+_local_guarded() {
+    nft list table inet swizzin_local 2> /dev/null | grep -qE "tcp dport $1 meta skuid "
+}
+
+# check_local_guard <name> <port>: fails unless the loaded rules of local_guard_update cover this port and the account of
+# another person (the last uid they may have, which nobody has) cannot connect to it. Run once the app listens, else a
+# refused connection proves nothing
+check_local_guard() {
+    local uid
+    uid=$(awk '$1 == "UID_MAX" {print $2}' /etc/login.defs)
+    echo_log_only "Checking that other local accounts cannot connect to port $2"
+    if ! _local_guarded "$2"; then
+        echo_warn "$1 is open to every local account on port $2, no rule keeps them out: run box update"
+        return 1
+    fi
+    # shellcheck disable=SC2016 # $1 is the inner bash's argument
+    if (cd / && setpriv --reuid="${uid:-60000}" --regid="${uid:-60000}" --clear-groups -- timeout 10 bash -c ': > "/dev/tcp/127.0.0.1/$1"' bash "$2") 2> /dev/null; then
+        echo_warn "$1 took a connection from another local account on port $2"
+        return 1
+    fi
+}
+
+# login_body <who> <jq filter>: prints the body of a login request, the filter given $u, who's name, and ., who's swizzin
+# password, which reaches jq on stdin rather than on its command line
+login_body() {
+    _get_user_password "$1" | jq -Rcj --arg u "$1" "$2"
+}
+
+# check_own_login <name> <login> <target> <user>: fails unless `<login> <target> <user>` (0: the app took the user's
+# swizzin login, 1: refused it, else no clear answer) takes it. Tried again every 2 seconds while the app does not answer
+# yet and its service started less than a minute ago (check_service), never once it refused: qBittorrent bans
+# 127.0.0.1, nginx's address too, after 5 refused logins
+check_own_login() {
+    local rc
+    while :; do
+        "$2" "$3" "$4"
+        rc=$?
+        ((rc == 2 && $(date +%s) < ${fresh_until:-0})) || break
+        sleep 2
+    done
+    case $rc in
+        0) return 0 ;;
+        1) echo_warn "$1 refused the login of $4" ;;
+        *) echo_warn "$1 gave no clear answer to the login of $4 (see $log)" ;;
+    esac
+    return 1
+}
+
+# based off the value of $BAD, returns an appropriate message and kills the test with an appropriate exit code.
+evaluate_bad() {
+    if [[ $BAD == "true" ]]; then
+        echo_error "$1 did not pass tests"
+        exit 1
+    else
+        echo_log_only "$1 passed all tests"
+    fi
+}

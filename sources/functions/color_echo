@@ -1,0 +1,184 @@
+#! /bin/bash
+
+# A little tool to help make more stylish bash output with colours and indentation
+
+# without TERM (cron, the dashboard) tput fails: no colours then, rather than an error for each
+# colours
+red=$(tput setaf 1 2> /dev/null || tput AF 1 2> /dev/null)
+green=$(tput setaf 2 2> /dev/null || tput AF 2 2> /dev/null)
+yellow=$(tput setaf 3 2> /dev/null || tput AF 3 2> /dev/null)
+blue=$(tput setaf 4 2> /dev/null || tput AF 4 2> /dev/null)
+cyan=$(tput setaf 6 2> /dev/null || tput AF 6 2> /dev/null)
+
+# reset
+nc="$(tput sgr0 2> /dev/null)"
+
+# modifiers
+bold=$(tput bold 2> /dev/null || tput md 2> /dev/null)   # Start bold
+dim=$(tput dim 2> /dev/null)                             # Start dim
+italic=$(tput sitm 2> /dev/null || tput ZH 2> /dev/null) # Start italic
+term_bell=$(tput bel 2> /dev/null)                       # rung by warnings and errors, unless bell=false
+# read once: a terminal resized while box runs keeps this width. No TERM (cron, systemd, ssh without -t): 80
+term_width=$(tput cols 2> /dev/null)
+[[ $term_width =~ ^[0-9]+$ ]] && ((term_width > 20)) || term_width=80
+export red green yellow blue cyan nc bold dim italic term_bell term_width
+
+############ FUNCTIONS
+# Unless otherwise specified, the following parameters apply:
+# $1    the message to print
+# $log  (optionally declared outside) the file to log to
+
+# Prints an echo styled as warning
+# Printing this message will ring the terminal bell.
+# \
+# \
+# Parameters:
+# - `$1` = message
+echo_warn() {
+    [[ ${bell:-} == false ]] || printf '%s' "$term_bell"
+    colorprint "${yellow}${bold}WARN" "$1"
+}
+export -f echo_warn
+
+# Prints an echo styled as error.
+# Printing this message will ring the terminal bell.
+# \
+# \
+# Parameters:
+# - `$1` = message
+echo_error() {
+    [[ ${bell:-} == false ]] || printf '%s' "$term_bell"
+    colorprint "${red}${bold}ERROR" "$1"
+    colorprint "${red}${italic}" "Please consult the above and/or check the log (less -R +G $log)"
+}
+export -f echo_error
+
+# Prints an echo styled as an information block
+# \
+# \
+# Parameters:
+# - `$1` = message
+echo_info() {
+    colorprint "${bold}INFO" "$1"
+}
+export -f echo_info
+
+# Prints an echo which points to a link in the documentation
+# \
+# \
+# Parameters:
+# - `$1` = a URL suffix such as `applications/rtorrent`, or a full https:// URL
+echo_docs() {
+    local url=$1
+    [[ $url == https://* ]] || url="https://swizzin.ltd/$1"
+    colorprint "${cyan}${bold}DOCS" "Further reference: ${url}" "${nc}${cyan}${italic}"
+}
+export -f echo_docs
+
+# Prints the beginning of the progress "block"
+# The next echo **has** to be a `echo_progress_done`
+# \
+# \
+# Parameters:
+# - `$1` = message
+echo_progress_start() {
+    colorprint "${dim}..." "$1"
+}
+export -f echo_progress_start
+
+# Prints the end of the progress "block"
+# \
+# \
+# Parameters:
+# - `$1` = message (Optional, prints `Done!` by default)
+echo_progress_done() {
+    if [[ -z $1 ]]; then
+        message="Done"
+    else
+        message="$1"
+    fi
+    colorprint "" "✔   $message" "${green}${dim}${italic}"
+}
+export -f echo_progress_done
+
+# Prints an echo styled as a success.
+# Should be installed at the end of an action.
+# \
+# \
+# Parameters:
+# - `$1` = message
+echo_success() {
+    colorprint "${green}${bold}SUCCESS" "$1"
+}
+export -f echo_success
+
+# Prints an echo styled as a query.
+# \
+# A `read` or some other stdin reading mechanism **has** to follow, as the second line does not contain a line break.
+# \
+# \
+# Parameters:
+# - `$1` = Query string
+# - `$2` = Default or hint printed in parentheses on the second line before the caret.
+echo_query() {
+    colorprint "${blue}${bold}INPUT" "$1" "${italic}"
+    if [[ -n $2 ]]; then
+        options="($2) "
+    else
+        options=""
+    fi
+    printf '%s' "${blue}${bold}${options}>${nc} "
+}
+export -f echo_query
+
+# Prints a message to the log, and to the log **only**
+# \
+# \
+# Parameters:
+# - `$1` = message
+echo_log_only() {
+    colorprint "${cyan}LOG" "$1"
+}
+export -f echo_log_only
+
+# Formats a string with colour flags
+# \
+# Parameters:
+# - `$1` = "Heading" (Include colours and other non-printing chars here)
+# - `$2` = "Body" (Message). Its control characters, but line breaks and tabs, print as ?: a file or user name in it
+#    could otherwise rewrite the screen, or fake a message of box
+# - `$3` = Colours of the body (optional)
+# $log = location of the file to log into
+# In bash alone but for a long line: box update prints a hundred
+function colorprint() {
+    local heading="$1\t" body=$2 stamp LC_ALL=C
+    # bytes, whatever the locale: \xc2 starts U+0080 to U+009F, control codes too in a UTF-8 terminal
+    body=${body//$'\xc2'[$'\x80'-$'\x9f']/?}
+    body=${body//[$'\x01'-$'\x08'$'\x0b'-$'\x1f'$'\x7f']/?}
+    # \n and \t only: its other \ sequences would reach the terminal as codes
+    body=${body//\\n/$'\n'}
+    body=$3${body//\\t/$'\t'}
+    if [[ -n $log ]]; then
+        printf -v stamp '%(%a %b %d %T)T' -1
+        printf '%b%b%s%s\n' "${dim}[${stamp}]${nc} " "${heading}" "${body}" "${nc}" >> "$log"
+    fi
+    if [[ -z $log || ${FUNCNAME[1]} != echo_log_only ]]; then
+        printf '%b' "${heading}"
+        _print_wrapped "${body}${nc}"
+    fi
+}
+export -f colorprint
+
+# _print_wrapped <text>: prints it folded to the terminal's width, less the 8 columns of the heading, its lines after the
+# first indented as much
+function _print_wrapped() {
+    local line text=$1 width=$((${term_width:-80} - 8))
+    while IFS= read -r line; do
+        if ((${#line} > width)) || [[ $line == *$'\t'* ]]; then
+            text=$(fold -s "-w${width}" <<< "$text")
+            break
+        fi
+    done <<< "$text"
+    printf '%s\n' "${text//$'\n'/$'\n\t'}"
+}
+export -f _print_wrapped

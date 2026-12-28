@@ -1,0 +1,109 @@
+#!/bin/bash
+
+# nginx 1.25.1+ deprecates "listen ... ssl http2" for "http2 on;": the sites get the new form, once per server block
+# (nginx_edit_confs)
+function _nginx_http2_on() {
+    local h2confs
+    readarray -t h2confs < <(grep -lsE '^\s*listen\s.*\sssl\s+http2\b' /etc/nginx/sites-enabled/*)
+    ((${#h2confs[@]})) && nginx_http2_directive || return 0
+    echo_progress_start "Moving HTTP/2 from the listen lines to http2 on"
+    nginx_edit_confs "the http2 on lines of ${h2confs[*]}" "${h2confs[@]}" -- _nginx_http2_edit "${h2confs[@]}"
+    echo_progress_done
+}
+
+# _nginx_http2_edit <site file>...: fails, that site and the next ones not written, when it cannot follow one
+function _nginx_http2_edit() {
+    local f new
+    for f in "$@"; do
+        # first pass: the server blocks that already have http2 on. Blocks are counted by their braces,
+        # a count that goes wrong (a # or a brace inside quotes) leaves the sites as they are
+        new=$(awk '
+            function scan(l) {
+                l = $0; sub(/#.*/, "", l)
+                if (!depth && l ~ /^[ \t]*server[ \t]*(\{|$)/) b++
+                depth += gsub(/\{/, "", l) - gsub(/\}/, "", l)
+                if (depth < 0) exit 1
+            }
+            FNR == 1 { depth = 0; b = 0 }
+            NR == FNR { if (depth && /^[ \t]*http2[ \t]+on[ \t]*;/) has[b] = 1; scan(); next }
+            { scan() }
+            /^[ \t]*listen[ \t].*[ \t]ssl[ \t]+http2[ \t;]/ {
+                sub(/[ \t]+http2/, ""); print
+                if (!has[b]) { match($0, /^[ \t]*/); print substr($0, 1, RLENGTH) "http2 on;"; has[b] = 1 }
+                next
+            }
+            { print }
+            END { if (depth) exit 1 }
+        ' "$f" "$f") && [[ -n $new ]] || return 1
+        # through the path, not replaced: a site linked from sites-available stays linked
+        printf '%s\n' "$new" > "$f" || return 1
+    done
+}
+
+# One checksum of every file and link under the given folders, to tell whether this update changed them
+function _nginx_conf_sum() {
+    find "$@" \( -type f -o -type l \) -printf '%p %l\n' -exec sha256sum {} + 2> /dev/null | sort | sha256sum
+}
+
+function update_nginx() {
+    local php_before nginx_before
+    #shellcheck source=sources/functions/nginx
+    . /etc/swizzin/sources/functions/nginx
+    php_before=$(_nginx_conf_sum /etc/php)
+    nginx_before=$(_nginx_conf_sum /etc/nginx)
+    # first, whatever fails below: the apps' confs include it
+    nginx_proxy_app_snippet
+    # Install missing nginx packages
+    LIST=(php-fpm php-cli php-xml php-curl php-xmlrpc php-mbstring php-zip)
+    apt_install "${LIST[@]}"
+    # Include php functions and set vars
+    #shellcheck source=sources/functions/php
+    . /etc/swizzin/sources/functions/php
+    phpversion=$(php_service_version)
+    # php-opcache is a virtual package on Debian 13, which apt_install always takes for missing: its versioned one is checked
+    if ! check_installed "php${phpversion}-opcache"; then
+        apt_install php-opcache
+    fi
+    cd /etc/php || return 1
+    phpv=$(find . -mindepth 1 -maxdepth 1 -type d -printf '%f\n')
+    # Reconfigure php.ini for php-fpm, enable opcache php module, set environment PATH var for php
+    for version in $phpv; do
+        if [[ -f /etc/php/$version/fpm/php.ini ]]; then
+            if php_fpm_settings "$version"; then
+                echo_info "Updated the config of PHP $version"
+            fi
+            [[ -f /etc/php/$version/mods-available/opcache.ini ]] && phpenmod -v "$version" opcache
+        fi
+    done
+
+    #shellcheck source=sources/functions/fancyindex
+    . /etc/swizzin/sources/functions/fancyindex
+    # the header loads the theme with its version in the URLs
+    if ! grep -qs "?v=${fancyindex_version}\"" /srv/fancyindex/flat-theme/header.html; then
+        echo_progress_start "Updating fancyindex theme"
+        # the snippet keeps the former theme until the new one is in place
+        download_theme && cat_config
+        echo_progress_done
+    fi
+
+    _nginx_http2_on
+    nginx_login_zone
+    nginx_f2b_jail_write
+
+    if [[ $(_nginx_conf_sum /etc/php) != "$php_before" ]]; then
+        echo_progress_start "Restarting php-fpm"
+        restart_php_fpm
+        echo_progress_done
+    fi
+    if [[ $(_nginx_conf_sum /etc/nginx) != "$nginx_before" ]]; then
+        if nginx_config_ok; then
+            echo_progress_start "Reloading nginx"
+            systemctl reload nginx
+            echo_progress_done
+        else
+            echo_warn "nginx refused its config (above) and was not reloaded: fix it, then run systemctl reload nginx"
+        fi
+    fi
+}
+
+if [[ -f /install/.nginx.lock ]]; then update_nginx; fi

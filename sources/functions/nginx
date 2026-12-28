@@ -1,0 +1,443 @@
+#!/bin/bash
+# nginx helpers: the main site and snippets every app relies on, the request limit and the log of the apps' own logins, the
+# fail2ban jails of wrong passwords, HTTPS listen lines in the form the installed nginx expects, confs written and checked by
+# nginx -t, an app's config rewritten with the app stopped, the head of a server block on its own HTTPS port, HSTS
+
+# for while_stopped. Not followed by shellcheck: most callers read it too, and twice slows the CI down by half
+# shellcheck source=/dev/null
+. /etc/swizzin/sources/functions/utils
+#shellcheck source=sources/functions/fail2ban
+. /etc/swizzin/sources/functions/fail2ban
+
+# read before systemctl edit's override.conf, which keeps the admin's own settings on top
+nginx_restart_dropin=/etc/systemd/system/nginx.service.d/10-swizzin-restart.conf
+# an admin's swizzin-nginx.local (or jail.local) next to it overrides it
+nginx_f2b_jail=/etc/fail2ban/jail.d/swizzin-nginx.conf
+nginx_login_zone_conf=/etc/nginx/conf.d/swizzin.login-limit.conf
+nginx_f2b_filter=/etc/fail2ban/filter.d/swizzin-refused.conf
+nginx_refused_log=/var/log/nginx/swizzin-refused.log
+
+# nginx_f2b_jail_write: has fail2ban ban for 1 hour an address that gives a wrong site password (nginx's basic auth)
+# 5 times in 10 minutes, from nginx's ports (80, 443, 8444 and the 10001-32001 range swizdash takes one from without 8444)
+# but never SSH's, and never the server's own addresses. A second jail does so for the refused logins of the apps whose
+# clients send their password with every request ($nginx_refused_log, nginx_login_zone), after 20: a page left open with an
+# old password sends several at once. f2b_jails_write adds their IPv6 ones
+function nginx_f2b_jail_write() {
+    local conf ports ssh_port
+    # a banned address must keep SSH to lift a ban, also when SSH was moved into the apps' range
+    # nginx writes this log once a login is refused, and a jail whose log is missing keeps fail2ban from starting
+    [[ -e $nginx_refused_log ]] || install -o www-data -g adm -m 640 /dev/null "$nginx_refused_log"
+    ports=10001:32001
+    ssh_port=$(sshd -T 2> /dev/null | awk '$1 == "port" {print $2; exit}')
+    if [[ $ssh_port =~ ^[0-9]+$ ]] && ((ssh_port >= 10001 && ssh_port <= 32001)); then
+        ports=
+        ((ssh_port > 10001)) && ports="10001:$((ssh_port - 1)),"
+        ((ssh_port < 32001)) && ports+="$((ssh_port + 1)):32001"
+        ports=${ports%,}
+    fi
+    # nginx logs the wrong passwords at the error level; a request without one, a browser's first, is not logged
+    conf=$(
+        cat << JAIL
+# Written by swizzin (box install nginx, box update). Your changes go in swizzin-nginx.local, which overrides it
+[nginx-http-auth]
+enabled = true
+backend = auto
+logpath = /var/log/nginx/error.log
+port = http,https,8444,${ports}
+maxretry = 5
+findtime = 10m
+bantime = 1h
+ignoreself = true
+
+[swizzin-refused]
+enabled = true
+backend = auto
+filter = swizzin-refused
+logpath = ${nginx_refused_log}
+port = http,https,8444,${ports}
+maxretry = 20
+findtime = 10m
+bantime = 1h
+ignoreself = true
+JAIL
+    )
+    f2b_file "$nginx_f2b_filter" "# Written by swizzin, with ${nginx_f2b_jail}
+[Definition]
+failregex = ^\s*<HOST> \""
+    f2b_jails_write "$nginx_f2b_jail" "$conf" nginx-http-auth swizzin-refused
+}
+
+# nginx_login_zone: writes what limits the password tries of the apps that check them themselves (Jellyfin, FileBrowser
+# Quantum), read in the http block through conf.d. The limit_req zone, 10 requests a minute per visitor (an IPv4 address, an
+# IPv6 /64), which nginx_login_limit puts on a location that takes logins, and its _48 zone, 60 a minute per IPv6 /48. And the
+# log of the refused passwords ($nginx_refused_log, read by nginx_f2b_jail_write) of FileBrowser Quantum's shares, whose
+# clients send it every time, which a limit would slow down. Kept when unchanged
+function nginx_login_zone() {
+    # shellcheck disable=SC2016 # nginx variables, written as they are
+    local zone='# one IPv6 connection has a /64 at least, and could take another of its addresses at each try: it counts as one
+# visitor. Whoever has many /64 shares the wider limit of their /48. An empty key is not counted: IPv4 has no /48.
+# An IPv4 address written in IPv6 (::ffff:..., a listen of the admin with ipv6only=off) stays one address
+map $binary_remote_addr $swizzin_visitor {
+    default $binary_remote_addr;
+    "~^(?s)(?!\x00{10}\xFF\xFF)(?<swizzin_n64>.{8}).{8}$" $swizzin_n64;
+}
+map $binary_remote_addr $swizzin_visitor_48 {
+    default "";
+    "~^(?s)(?!\x00{10}\xFF\xFF)(?<swizzin_n48>.{6}).{10}$" $swizzin_n48;
+}
+limit_req_zone $swizzin_visitor zone=swizzin_login:2m rate=10r/m;
+limit_req_zone $swizzin_visitor_48 zone=swizzin_login_48:1m rate=60r/m;
+map "$status:$http_x_share_password:$uri" $swizzin_refused {
+    default 0;
+    "~^401:.+:/filebrowserquantum/public/" 1;
+}
+# the usual lines of access.log, with *** in place of the API keys, tokens and passwords that apps take in an address: what
+# follows its ? (or a & or an encoded ? written instead), and a long random part of its path
+map $request $swizzin_request {
+    default $request;
+    "~*^(?<swizzin_req>[^?]*?/)[A-Za-z0-9_-]{32,}(?:[/?][^ ]*)?(?<swizzin_req_end> HTTP/[0-9.]+)?$" "$swizzin_req***$swizzin_req_end";
+    "~^(?<swizzin_ask>[^?&]*?(?:[?&]|%3[Ff])).*?(?<swizzin_ask_end> HTTP/[0-9.]+)?$" "$swizzin_ask***$swizzin_ask_end";
+}
+map $http_referer $swizzin_referer {
+    default $http_referer;
+    "" -;
+    "~*^(?<swizzin_ref>[^?]*?/)[A-Za-z0-9_-]{32,}(?:[/?]|$)" "$swizzin_ref***";
+    "~^(?<swizzin_from>[^?&]*?(?:[?&]|%3[Ff]))" "$swizzin_from***";
+}
+log_format swizzin_access '"'"'$remote_addr - $remote_user [$time_local] "$swizzin_request" $status $body_bytes_sent "$swizzin_referer" "$http_user_agent"'"'"';
+log_format swizzin_refused '"'"'$time_iso8601 $remote_addr "$request_method $uri"'"'"';
+access_log '"$nginx_refused_log"' swizzin_refused if=$swizzin_refused;'
+    [[ $(cat "$nginx_login_zone_conf" 2> /dev/null) == "$zone" ]] && return 0
+    mkdir -p "${nginx_login_zone_conf%/*}"
+    printf '%s\n' "$zone" > "$nginx_login_zone_conf"
+}
+
+# nginx_access_log: prints the log lines of a server block of swizzin's, which replace those of the http block: the same ones
+# (the refused logins of nginx_login_zone, the admin's own, off too), but nginx's usual access.log, without the keys of the
+# addresses (swizzin_access). Written by nginx_login_zone first, its formats are there
+function nginx_access_log() {
+    nginx_login_zone
+    # conf.d is read in the http block; one level down is a server block. Not those of nginx.conf's other blocks (stream)
+    awk 'FNR == 1 { http = FILENAME != "/etc/nginx/nginx.conf"; depth = http }
+        !depth && /[{a-z]/ && !/^[ \t]*#/ { http = /^[ \t]*http([ \t{]|$)/ || (http && /^[ \t]*[{]/) }
+        http && depth == 1 && /^[ \t]*access_log[ \t].*;[ \t]*(#.*)?$/ {
+            line = $0
+            sub(/^[ \t]+/, "", line)
+            sub(/^access_log[ \t]+\/var\/log\/nginx\/access\.log;/, "access_log /var/log/nginx/access.log swizzin_access;", line)
+            print "  " line
+        }
+        { sub(/#.*/, ""); depth += gsub(/[{]/, "") - gsub(/[}]/, "") }' /etc/nginx/nginx.conf /etc/nginx/conf.d/*.conf 2> /dev/null
+    return 0
+}
+
+# nginx_error_quiet: prints the line that keeps a location open to API keys or passwords in the address out of error.log,
+# whose lines name the whole address when the app does not answer: crit leaves almost none, access.log still has the 502. Never
+# where nginx asks for the site password: fail2ban reads the wrong ones there (nginx_f2b_jail_write)
+function nginx_error_quiet() {
+    echo "error_log /var/log/nginx/error.log crit;"
+}
+
+# nginx_login_limit: prints the line that puts nginx_login_zone's limits on a location (429 beyond a burst)
+function nginx_login_limit() {
+    echo "limit_req zone=swizzin_login burst=10 nodelay; limit_req zone=swizzin_login_48 burst=60 nodelay; limit_req_status 429;"
+}
+
+# nginx_f2b_jail_remove: deletes these jails, whose logs go with nginx (f2b_jail_remove)
+function nginx_f2b_jail_remove() {
+    f2b_jail_remove "$nginx_f2b_jail" "$nginx_f2b_filter"
+}
+
+# nginx_unit_restart: lets systemd start nginx again after a crash (Debian's unit has no Restart=), at most 5 times in a minute.
+# Read at the daemon-reload, running nginx keeps running
+function nginx_unit_restart() {
+    mkdir -p "${nginx_restart_dropin%/*}"
+    printf '%s\n' "[Unit]" "StartLimitIntervalSec=60" "StartLimitBurst=5" "" "[Service]" "Restart=on-failure" "RestartSec=5" > "$nginx_restart_dropin"
+    systemctl daemon-reload
+}
+
+# nginx_http2_directive: succeeds when nginx takes "http2 on;" (1.25.1+), where "listen ... http2" is deprecated
+function nginx_http2_directive() {
+    local version
+    version=$(nginx -v 2>&1 | grep -oP 'nginx/\K[0-9.]+')
+    [[ -n $version ]] && dpkg --compare-versions "$version" ge 1.25.1
+}
+
+# nginx_own_port <app> <port of its site file>: prints the HTTPS port of an app nginx serves on a port of its own: the one
+# of its site file, else the one it had before box remove deleted that file but kept the data (swizdb <app>/nginx-port)
+# while it is free (port_again), else a random free one. Records it in swizdb
+function nginx_own_port() {
+    local app=$1 p=$2 saved
+    if [[ -z $p ]] && saved=$(swizdb get "$app/nginx-port" 2> /dev/null); then
+        p=$(port_again "$saved" 10001 32001)
+    fi
+    [[ -n $p ]] || p=$(port 10001 32001)
+    swizdb set "$app/nginx-port" "$p"
+    echo "$p"
+}
+
+# nginx_ssl_listen <port> [<listen option>...]: prints a server block's IPv4 and IPv6 HTTPS listen lines with HTTP/2
+function nginx_ssl_listen() {
+    local port=$1
+    shift
+    local options=${*:+ $*}
+    if nginx_http2_directive; then
+        printf '  listen %s ssl%s;\n  listen [::]:%s ssl%s;\n  http2 on;\n' "$port" "$options" "$port" "$options"
+    else
+        printf '  listen %s ssl http2%s;\n  listen [::]:%s ssl http2%s;\n' "$port" "$options" "$port" "$options"
+    fi
+}
+
+# nginx_proxy_app_snippet: writes /etc/nginx/snippets/proxy-app.conf, what a location that proxies to an app with live pages
+# (WebSockets, streams, uploads of any size) includes. It cannot set one of these directives again: nginx refuses
+# proxy_buffering, client_max_body_size or proxy_http_version twice, and sends a header set twice both times. Part of nginx's
+# base config, written again by box update. Kept when unchanged
+function nginx_proxy_app_snippet() {
+    # shellcheck disable=SC2016 # nginx variables, written as they are
+    local conf=/etc/nginx/snippets/proxy-app.conf snippet='proxy_http_version 1.1;
+# with its port, as the browser wrote it: apps compare it to the Origin of a WebSocket, and build links with it
+proxy_set_header Host $http_host;
+# the visitor'"'"'s own address only, never a list they sent
+proxy_set_header X-Real-IP $remote_addr;
+proxy_set_header X-Forwarded-For $remote_addr;
+proxy_set_header X-Forwarded-Proto $scheme;
+proxy_set_header Upgrade $http_upgrade;
+proxy_set_header Connection $http_connection;
+proxy_buffering off;
+client_max_body_size 0;'
+    [[ $(cat "$conf" 2> /dev/null) == "$snippet" ]] && return 0
+    mkdir -p "${conf%/*}"
+    printf '%s\n' "$snippet" > "$conf"
+}
+
+# nginx_base_conf: writes the configs every app relies on: the default site (snakeoil certificate, server_name _), the SSL
+# and proxy snippets, and the login request limit (nginx_login_zone)
+function nginx_base_conf() {
+    cat > /etc/nginx/sites-enabled/default << NGC
+server {
+  listen 80 default_server;
+  listen [::]:80 default_server;
+  server_name _;
+  server_tokens off;
+$(nginx_access_log)
+
+  location / {
+    return 301 https://\$host\$request_uri;
+  }
+}
+
+# SSL configuration
+server {
+$(nginx_ssl_listen 443 default_server)
+  server_name _;
+  ssl_certificate /etc/ssl/certs/ssl-cert-snakeoil.pem;
+  ssl_certificate_key /etc/ssl/private/ssl-cert-snakeoil.key;
+  include snippets/ssl-params.conf;
+  client_max_body_size 40M;
+  server_tokens off;
+$(nginx_access_log)
+  root /srv/;
+
+  include /etc/nginx/apps/*.conf;
+
+  location ~ /\.ht {
+    deny all;
+  }
+}
+NGC
+
+    mkdir -p /etc/nginx/snippets /etc/nginx/apps
+
+    cat > /etc/nginx/snippets/ssl-params.conf << SSC
+ssl_protocols TLSv1.2 TLSv1.3;
+ssl_prefer_server_ciphers on;
+ssl_ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+ssl_ecdh_curve auto;
+ssl_session_cache shared:SSL:10m;
+ssl_session_tickets off;
+# HSTS is in the server blocks that have a Let's Encrypt certificate (nginx_hsts), never with the self-signed one
+add_header X-Frame-Options SAMEORIGIN;
+add_header X-Content-Type-Options nosniff;
+SSC
+
+    nginx_proxy_app_snippet
+    nginx_login_zone
+}
+
+# nginx_app_setup <app> <Name>: the nginx step of the app's install: runs scripts/nginx/<app>.sh, whose failure ends the
+# install, then reloads nginx, or warns when it cannot
+function nginx_app_setup() {
+    echo_progress_start "Configuring nginx for $2"
+    bash "/etc/swizzin/scripts/nginx/$1.sh" || exit 1
+    nginx_reload ||
+        echo_warn "nginx was not reloaded, so $2 has no web address yet: see nginx -t, then run systemctl reload nginx"
+    echo_progress_done "nginx configured for $2"
+}
+
+# nginx_main_host: prints the main site's host name, _ when it has none
+function nginx_main_host() {
+    local host
+    host=$(awk '$1 == "server_name" {sub(/;.*/, "", $2); print $2; exit}' /etc/nginx/sites-enabled/default 2> /dev/null)
+    echo "${host:-_}"
+}
+
+# nginx_filter_changes <owner> <file> <filter...>: succeeds when the filter, as _rewrite_file runs it, would change the
+# file (read as the owner), or the file cannot be read. For an app that writes its config when it stops: it is
+# stopped only when there is something to write
+function nginx_filter_changes() {
+    local owner=$1 file=$2 old
+    shift 2
+    old=$(_as_user "$owner" cat -- "$file" 2> /dev/null) || return 0
+    [[ $(printf '%s\n' "$old" | "$@") != "$old" ]]
+}
+
+# nginx_conf_port <server block file>: prints the first port the file listens on, nothing without that file
+function nginx_conf_port() {
+    grep -oP 'listen \K[0-9]+' "$1" 2> /dev/null | head -1
+}
+
+# nginx_bare_redirect <path>: prints an exact location that sends /<path> to /<path>/, which nginx answers before any
+# auth_basic: a 401 on the bare path would make the browser send the site password to every path of the site. A
+# relative Location keeps the port the browser used (a NAT port forwarded to 443)
+function nginx_bare_redirect() {
+    # shellcheck disable=SC2016 # nginx's variables, written as they are
+    printf 'location = /%s {\n    absolute_redirect off;\n    return 301 /%s/$is_args$args;\n}\n\n' "$1" "$1"
+}
+
+# nginx_config_ok: succeeds when nginx -t accepts the whole config, else shows nginx's error (also in $log) and fails.
+# A restart on a config nginx refuses leaves it stopped; a reload keeps the old config and reports nothing
+function nginx_config_ok() {
+    local out
+    out=$(nginx -t 2>&1) && return 0
+    # shellcheck disable=SC2154 # log is exported by globals.sh
+    printf '%s\n' "$out" | tee -a "$log" >&2
+    return 1
+}
+
+# nginx_edit_confs <what> <file>... -- <command...>: runs the command, which writes or edits these confs in place, then
+# checks the whole config (nginx -t). When the command fails or nginx refuses its result, puts the files back as they
+# were (a new one is deleted) and fails with an error naming <what>. When nginx refuses the files as they were too, the
+# fault is in another file: keeps the change, warns and succeeds, as the reload or the batch's final check reports it.
+# Reloads nothing: the caller does, or the batch
+function nginx_edit_confs() {
+    local what=$1 confs=() tmp refused=
+    shift
+    while [[ $1 != -- ]]; do
+        confs+=("$1")
+        shift
+    done
+    shift
+    # /root: a copy that could not be put back must outlive a reboot
+    tmp=$(mktemp -d /root/.swizzin-nginx.XXXXXX) || return 1
+    # a short copy (full disk) put back would leave an app without its site password
+    if ! _nginx_confs_copy "$tmp/old" "${confs[@]}"; then
+        rm -rf "$tmp"
+        echo_error "Could not copy ${confs[*]} aside (full disk?): ${what} is not written"
+        return 1
+    fi
+    if "$@"; then
+        if nginx_config_ok; then
+            rm -rf "$tmp"
+            return 0
+        fi
+        _nginx_confs_copy "$tmp/new" "${confs[@]}" && refused=1
+    fi
+    _nginx_confs_put "$tmp/old" "${confs[@]}" || return 1
+    if [[ -n $refused ]] && ! nginx_config_ok; then
+        _nginx_confs_put "$tmp/new" "${confs[@]}" || return 1
+        rm -rf "$tmp"
+        echo_warn "nginx refused its config before this change too (above): ${what} is written, but not checked. Fix that, then nginx -t and reload nginx"
+        return 0
+    fi
+    rm -rf "$tmp"
+    echo_error "Could not write ${what}${refused:+, nginx refused it (above)}"
+    return 1
+}
+
+# _nginx_confs_copy <folder> <file>...: makes the folder and copies the files there, named by their rank; a missing file
+# has no copy
+function _nginx_confs_copy() {
+    local dir=$1 i=0 f
+    shift
+    mkdir "$dir" || return 1
+    for f in "$@"; do
+        i=$((i + 1))
+        [[ ! -f $f ]] || cp -p "$f" "$dir/$i" || return 1
+    done
+}
+
+# _nginx_confs_put <folder> <file>...: puts back in place the copies _nginx_confs_copy made there, and deletes a file
+# without a copy. Fails, with an error that names the folder, when one cannot be written
+function _nginx_confs_put() {
+    local dir=$1 i=0 rc=0 f
+    shift
+    for f in "$@"; do
+        i=$((i + 1))
+        if [[ ! -f $dir/$i ]]; then
+            rm -f "$f"
+        elif ! cat "$dir/$i" > "$f"; then
+            echo_error "Could not put $f back (full disk?): copy it from $dir/$i, then reload nginx"
+            rc=1
+        fi
+    done
+    return "$rc"
+}
+
+# nginx_app_conf <file> <app name>: writes stdin to <file>, an app's conf in /etc/nginx/apps or its own site in
+# sites-enabled, in place, checked by nginx -t: put back or kept as nginx_edit_confs says
+function nginx_app_conf() {
+    nginx_edit_confs "the new $2 config" "$1" -- _nginx_app_conf_write "$1"
+}
+
+# _nginx_app_conf_write <file>: writes stdin to the file once all of it is read, as what prints it may read that file
+function _nginx_app_conf_write() {
+    local new
+    new=$(cat) && [[ -n $new ]] && printf '%s\n' "$new" > "$1"
+}
+
+# nginx_rewrite_stopped <unit> <owner> <file> <warning> <filter...>: when the filter would change the file, the app's
+# config or unit (nginx_filter_changes), rewrites it as the owner (_rewrite_file) while the unit is stopped
+# (while_stopped). Fails, with <warning>, when the rewrite does
+function nginx_rewrite_stopped() {
+    local unit=$1 owner=$2 file=$3 warning=$4
+    shift 4
+    nginx_filter_changes "$owner" "$file" "$@" || return 0
+    while_stopped "$unit" _rewrite_file "$owner" "$file" "$@" && return 0
+    echo_warn "${warning} (see $log)"
+    return 1
+}
+
+# nginx_ssl_server_head <port>: prints the start of the server block of an app on its own HTTPS port: listen lines,
+# the main site's certificate (Let's Encrypt's when present), its SSL settings, no nginx version. Fails, printing
+# nothing, when the main site has no certificate. box install letsencrypt runs again each nginx script that calls it
+function nginx_ssl_server_head() {
+    local cert key
+    cert=$(grep -m1 -oP '^\s*ssl_certificate\s+\K[^;]+' /etc/nginx/sites-enabled/default)
+    key=$(grep -m1 -oP '^\s*ssl_certificate_key\s+\K[^;]+' /etc/nginx/sites-enabled/default)
+    [[ -n $cert && -n $key ]] || return 1
+    nginx_ssl_listen "$1"
+    printf '  server_name _;\n  ssl_certificate %s;\n  ssl_certificate_key %s;\n  include snippets/ssl-params.conf;\n  server_tokens off;\n' "$cert" "$key"
+    nginx_hsts "$cert"
+    nginx_access_log
+}
+
+# nginx_hsts <certificate>: prints the line that has browsers come back to this host over HTTPS only, for 6 months
+# (no subdomains, no preload), when the certificate is Let's Encrypt's (under /etc/nginx/ssl). Nothing with the
+# self-signed one: browsers would then refuse the site with no way past their warning
+function nginx_hsts() {
+    if [[ $1 == /etc/nginx/ssl/* ]]; then
+        printf '  add_header Strict-Transport-Security "max-age=15552000" always;\n'
+    fi
+}
+
+# nginx_hsts_default: gives the main site's HTTPS server block the HSTS line of its certificate (nginx_hsts), or
+# takes it away
+function nginx_hsts_default() {
+    local f=/etc/nginx/sites-enabled/default cert new
+    cert=$(grep -m1 -oP '^\s*ssl_certificate\s+\K[^;]+' "$f")
+    new=$(awk -v h="$(nginx_hsts "$cert")" '
+        /^[ \t]*add_header Strict-Transport-Security / { next }
+        { print }
+        h != "" && !done && /^[ \t]*ssl_certificate_key / { print h; done = 1 }
+    ' "$f") || return 1
+    printf '%s\n' "$new" > "$f"
+}

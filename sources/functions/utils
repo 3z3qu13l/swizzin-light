@@ -1,0 +1,359 @@
+#!/bin/bash
+# Small shared helpers: rm_if_exists, RAM checks, installed apps, nginx reload and compression, root-owned trees, build
+# resources, wait for an HTTP answer, units (sandbox, restarts that are checked, removal), deletion as a user or as a folder's
+# owner, removal of an app, git locks, app docs links. Also reads the files below, so a script reads this one only
+
+#shellcheck source=sources/functions/ports
+. /etc/swizzin/sources/functions/ports
+#shellcheck source=sources/functions/tmp
+. /etc/swizzin/sources/functions/tmp
+#shellcheck source=sources/functions/firststart
+. /etc/swizzin/sources/functions/firststart
+#shellcheck source=sources/functions/releases
+. /etc/swizzin/sources/functions/releases
+
+# rm_if_exists <path>...: removes each file, folder or link given that exists
+function rm_if_exists() {
+    local path
+    for path in "$@"; do
+        if [[ -e "$path" ]]; then
+            rm -rf "$path"
+        fi
+    done
+}
+
+# Checks if there is enough RAM and Swap in total
+# \
+# Parameters:
+# $1 = The amount of total space to require
+function check_ram() {
+    if [[ -z $1 ]]; then
+        echo_error "Must specify a value to compare"
+        return 1
+    fi
+    ramtotal=$(grep MemTotal /proc/meminfo | awk '{print $2}')
+    swaptotal=$(grep SwapTotal /proc/meminfo | awk '{print $2}')
+    total=$(((swaptotal + ramtotal) * 1024))
+    needs=$(echo "$1" | numfmt --from=iec)
+    if [[ $needs -gt $total ]]; then
+        false
+    else
+        true
+    fi
+}
+
+# Returns a list of installed apps
+_get_installed_apps() {
+    find /install -type f -name .\*.lock | awk -F. '{print $2}' | sort
+}
+
+# nginx_reload: reloads nginx, output to $log; nothing while SWIZZIN_NGINX_BATCH is set: box upgrade nginx is rewriting
+# every app's conf, and a reload then could serve some unprotected
+function nginx_reload() {
+    [[ -n $SWIZZIN_NGINX_BATCH ]] || systemctl reload nginx >> "$log" 2>&1
+}
+
+# nginx_app_remove <app> [<file>...]: deletes the app's nginx confs, the given ones, else /etc/nginx/apps/<app>.conf or its
+# own site when it has a port of its own (nginx_own_port), then reloads nginx. That port stays in swizdb <app>/nginx-port
+# for a new install over kept data: the removal clears it when the data goes, as remove_app does
+function nginx_app_remove() {
+    local app=$1
+    shift
+    if (($#)); then
+        rm -f "$@"
+    else
+        rm -f "/etc/nginx/apps/${app}.conf"
+        # without a recorded port, a site of that name is the admin's
+        # shellcheck disable=SC2154 # dbdir is exported by sources/functions/swizdb
+        [[ ! -f $dbdir/$app/nginx-port ]] || rm -f "/etc/nginx/sites-enabled/${app}"
+    fi
+    nginx_reload
+}
+
+# nginx_gzip_conf: writes /etc/nginx/conf.d/swizzin.gzip.conf so nginx also compresses scripts, styles and data,
+# not only HTML. Leaves an existing file, and an http block that already sets these directives, alone. Needs
+# sources/functions/nginx
+function nginx_gzip_conf() {
+    local conf=/etc/nginx/conf.d/swizzin.gzip.conf
+    [[ -f $conf ]] && return 0
+    # a directive set twice in the http block stops nginx from starting
+    if grep -qsE '^\s*gzip_(types|vary|comp_level|min_length)\b' /etc/nginx/nginx.conf /etc/nginx/conf.d/*.conf; then
+        echo_log_only "nginx already sets gzip directives, ${conf} not written"
+        return 0
+    fi
+    mkdir -p /etc/nginx/conf.d
+    nginx_app_conf "$conf" "compression" << 'GZIP'
+# swizzin: nginx.conf turns gzip on for HTML only
+gzip_vary on;
+gzip_comp_level 5;
+gzip_min_length 1024;
+gzip_types text/css text/plain text/xml application/javascript application/json application/xml image/svg+xml;
+GZIP
+}
+
+# root_own_tree <dir>: gives a tree a user built back to root:root, files 644, or 755 when one could be executed, folders
+# 755, without following a link in it (swizown.py). A process of the user already inside cannot redirect it, but one that
+# has a file open for writing still can write in it: call it once the user's build exited. False when an entry cannot be
+# changed
+function root_own_tree() {
+    swizpy swizown "$1"
+}
+
+# build_mktemp: prints a new folder of $build_dir, root's only: in /tmp a local user could create a fixed path first and
+# swap what root builds and installs
+function build_mktemp() {
+    mktemp -d "${build_dir:-/tmp}/swizzin-build.XXXXXX"
+}
+
+# build_prepare <name> <disk MB>: before a C++ build of <name>, warns when less than 1.5 GB of memory or that much disk is
+# free, and sets build_jobs, how many files to compile at once: one per core, and no more than one per 1.5 GB of available
+# memory, or the kernel may kill another app. Sets build_dir, where to build: /opt when /tmp is in memory (Debian 13), as
+# what the build writes would take some too
+function build_prepare() {
+    local ram disk
+    ram=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)
+    disk=$(df -Pm /opt | awk 'NR == 2 { print $4 }')
+    if ((ram < 1536)); then
+        echo_warn "Only ${ram} MB of memory is available, the $1 build needs about 1.5 GB: it may fail, or the kernel may kill another app to free memory"
+    fi
+    if ((disk < $2)); then
+        echo_warn "Only ${disk} MB is free in /opt, the $1 build needs about $(($2 / 1024)) GB"
+    fi
+    build_jobs=$((ram / 1536))
+    ((build_jobs <= $(nproc))) || build_jobs=$(nproc)
+    ((build_jobs >= 1)) || build_jobs=1
+    build_dir=/tmp
+    if [[ $(findmnt -no FSTYPE -T /tmp) == tmpfs ]]; then
+        build_dir=/opt
+        # /opt is not emptied at boot: what a build that was killed left
+        find /opt -maxdepth 1 -type d -name 'swizzin-build.??????' -exec rm -rf {} +
+    fi
+    echo_log_only "Building $1 in ${build_dir}, ${build_jobs} files at once"
+}
+
+# wait_http <url> <seconds> [<curl option>...]: tries the URL at once, then every 2 seconds, until curl succeeds (any answer;
+# with -f, a code below 400) or <seconds> have passed. Returns 1 then, with the last try's error in $log
+function wait_http() {
+    local url=$1 secs=$2 end out
+    shift 2
+    end=$((SECONDS + secs))
+    until out=$(curl -q -sS --max-time 10 -o /dev/null "$@" "$url" 2>&1); do
+        if ((SECONDS >= end)); then
+            echo "No answer from ${url} within ${secs} seconds, last try: ${out//$'\n'/ }" >> "$log"
+            return 1
+        fi
+        sleep 2
+    done
+}
+
+# units_running <unit>...: prints those that run, one per line
+function units_running() {
+    local unit
+    for unit in "$@"; do
+        systemctl -q is-active "$unit" && echo "$unit"
+    done
+    return 0
+}
+
+# units_stay_up <unit>...: called right after they were started, prints those that do not stay up: stopped, or restarted
+# by systemd, 15 seconds later (a unit that crashes at once waits up to 10 seconds between two tries)
+function units_stay_up() {
+    local unit
+    (($#)) || return 0
+    sleep 15
+    for unit in "$@"; do
+        [[ $(systemctl show -p ActiveState --value "$unit") == active && $(systemctl show -p NRestarts --value "$unit") == 0 ]] || echo "$unit"
+    done
+}
+
+# restart_checked <app> <unit>...: restarts the units after an upgrade of <app> and fails, naming them, when some do not
+# stay up. The caller gives those that ran before (units_running): one the admin stopped stays stopped
+function restart_checked() {
+    local app=$1 down
+    shift
+    (($#)) || return 0
+    systemctl reset-failed "$@" 2> /dev/null
+    # shellcheck disable=SC2154 # log is exported by globals.sh
+    systemctl restart "$@" >> "$log" 2>&1
+    mapfile -t down < <(units_stay_up "$@")
+    ((${#down[@]})) || return 0
+    echo_error "${app} was upgraded, but does not stay up: ${down[*]} (journalctl -u ${down[0]})"
+    return 1
+}
+
+# rm_as_user <user> <path>...: deletes the paths (rm -rf) as that user, so a link they planted is never followed as
+# root; warns for each one still there afterwards, such as a folder holding another account's files
+function rm_as_user() {
+    local user=$1 path
+    shift
+    _as_user "$user" rm -rf "$@" 2>> "$log"
+    for path in "$@"; do
+        if [[ -e $path || -L $path ]]; then
+            echo_warn "Could not fully remove ${path} (see $log)"
+        fi
+    done
+}
+
+# rm_owned_dir <dir>: deletes a folder of a root-owned parent (/opt/<app>) that its owner can write to: the content as
+# the owner, so a link they planted is never followed as root, then the empty folder as root; warns when it stays
+function rm_owned_dir() {
+    local owner
+    [[ -d $1 && ! -L $1 ]] || return 0
+    owner=$(stat -c %U "$1")
+    if [[ $owner == root || $owner == UNKNOWN ]]; then
+        rm -rf "$1"
+        return
+    fi
+    _as_user "$owner" find "$1" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>> "$log"
+    rmdir "$1" 2>> "$log" || echo_warn "Could not fully remove ${1} (see $log)"
+}
+
+# git_unlock <dir>: deletes the lock files a git killed in that checkout (power cut, out of memory) left in its .git, which
+# fail every later git there; leaves them, with a warning, while a git still runs in it. Deletes them as the folder's
+# owner. Call it under box's lock
+function git_unlock() {
+    local pid owner
+    owner=$(stat -c %U "$1") || return 0
+    [[ -n $(_as_user "$owner" find "$1/.git" -name '*.lock' -type f -print -quit 2> /dev/null) ]] || return 0
+    for pid in $(pgrep -x git); do
+        # git moves to the top of its checkout before it changes it
+        if [[ $(readlink "/proc/$pid/cwd")/ == "$(readlink -f "$1")"/* ]]; then
+            echo_warn "A git command (process ${pid}) still runs in ${1}: its lock files stay"
+            return 0
+        fi
+    done
+    echo_info "Deleting the lock files a git stopped midway left in ${1}/.git"
+    _as_user "$owner" find "$1/.git" -name '*.lock' -type f -delete >> "$log" 2>&1
+}
+
+# unit_sandbox <path>... | full: prints the [Service] lines that close the system to a service: no new privileges, a /tmp
+# of its own, the kernel's settings and the system read-only. Paths, for an app that writes its own data only: it writes
+# nowhere but there (they exist at each start, or have a - in front). full, for one that writes media, downloads or a
+# library where the user keeps them: only /usr, /boot and /etc are read-only. A service that cannot have it says why on a
+# "# no-sandbox: <reason>" line, which .github/scripts/check_units.py asks for
+function unit_sandbox() {
+    printf '%s\n' NoNewPrivileges=yes PrivateTmp=yes ProtectKernelTunables=yes ProtectKernelModules=yes \
+        ProtectControlGroups=yes LockPersonality=yes
+    if [[ $1 == full ]]; then
+        echo ProtectSystem=full
+    else
+        printf '%s\n' ProtectSystem=strict ProtectHome=read-only "ReadWritePaths=$*" RestrictSUIDSGID=yes
+    fi
+}
+
+# unit_hide_keys <user>: prints the [Service] lines that keep the user's SSH and GPG keys away from a service running as
+# them; %i in a unit template. Both folders are made first: a missing one is not hidden, and the service could then
+# create ~/.ssh with an authorized_keys of its own, or read keys made later. For a named user they are also made here, as
+# the unit cannot under ProtectHome=read-only. .github/scripts/check_units.py asks for it
+function unit_hide_keys() {
+    [[ $1 == %i ]] || _as_user "$1" mkdir -p -m 700 "/home/${1}/.ssh" "/home/${1}/.gnupg" >> "$log" 2>&1
+    printf '%s\n' "ExecStartPre=-/usr/bin/mkdir -p -m 700 /home/${1}/.ssh /home/${1}/.gnupg" \
+        "InaccessiblePaths=-/home/${1}/.ssh -/home/${1}/.gnupg"
+}
+
+# remove_unit <unit>...: stops and disables each unit (a service, unless it has another type's suffix: app.timer; an
+# instance, app@user, goes with its template), clears its failed state, deletes its file and the drop-ins swizzin made,
+# those of a first start included, then reloads systemd once. The admin's own drop-ins stay
+function remove_unit() {
+    local unit file dir
+    # all of them first: an instance cannot be disabled once its template is gone
+    for unit in "$@"; do
+        # shellcheck disable=SC2154 # log is exported by globals.sh
+        systemctl disable --now -q "$unit" >> "$log" 2>&1
+        # a unit that failed, or exited non-zero when stopped, would stay listed in systemctl --failed
+        systemctl reset-failed "$unit" >> "$log" 2>&1
+    done
+    for unit in "$@"; do
+        file=$unit
+        [[ $unit =~ \.(timer|socket|path|mount)$ ]] || file+=.service
+        for file in "$file" "${file/@*./@.}"; do
+            rm -f "/etc/systemd/system/$file" "/usr/local/lib/systemd/system/$file"
+            dir=/etc/systemd/system/$file.d
+            rm -f "$dir"/{,10-}swizzin-*.conf
+            rmdir "$dir" 2> /dev/null
+        done
+        firststart_drop "$unit"
+        swizdb clear "release-swap/$unit" > /dev/null 2>&1
+    done
+    systemctl daemon-reload
+}
+
+# remove_release <folder>: deletes an app's folder, and the .new and .old an interrupted upgrade leaves next to it, each
+# as its owner (rm_owned_dir). For a folder of a root-owned parent (/opt/<app>), a link or a file there
+function remove_release() {
+    local path
+    for path in "$1" "$1.new" "$1.old"; do
+        if [[ -d $path && ! -L $path ]]; then rm_owned_dir "$path"; else rm -f "$path"; fi
+    done
+}
+
+# remove_app <app> <Name> <what its data is> <data folder> <owner> [<code folder>...]: the removal of an app. Asks first
+# whether its data goes (<APP>_PURGE, ask_purge), then removes its unit, <app> unless the script set remove_units=(...)
+# (remove_unit), the data or not, the code (remove_release), its nginx conf (nginx_app_remove), the record of its
+# own HTTPS port when the data goes and, last, its lock. The data is "database and settings"... <owner>: the user whose home
+# holds the folder, deleted as them (rm_as_user), or - for one of a root-owned parent (rm_owned_dir)
+function remove_app() {
+    local app=$1 name=$2 what=$3 data=$4 owner=$5 purge='' code
+    shift 5
+    ask_purge "$app" "Delete ${name}'s ${what} in ${data}?" && purge=1
+    remove_unit "${remove_units[@]:-$app}"
+    if [[ -z $purge ]]; then
+        echo_info "${name}'s ${what} stay in ${data}: a new install uses them again"
+    elif [[ $owner == - ]]; then
+        rm_owned_dir "$data"
+    else
+        rm_as_user "$owner" "$data"
+    fi
+    for code in "$@"; do
+        remove_release "$code"
+    done
+    nginx_app_remove "$app"
+    [[ -z $purge ]] || swizdb clear "$app/nginx-port" > /dev/null 2>&1
+    rm -f "/install/.${app}.lock"
+}
+
+# unit_stays_up <unit>: true when the unit just started is still up 15 seconds later (units_stay_up)
+function unit_stays_up() {
+    [[ -z $(units_stay_up "$1") ]]
+}
+
+# while_stopped <unit> <command...>: stops the unit if it runs, runs the command, then starts the unit again, its
+# unit file read again: the command edits the config of an app that writes it when it stops, or its unit. Returns the
+# command's status
+function while_stopped() {
+    local unit=$1 state ret
+    shift
+    state=$(systemctl is-active "$unit")
+    if [[ $state =~ ^(active|activating)$ ]]; then
+        systemctl -q stop "$unit"
+    fi
+    "$@"
+    ret=$?
+    systemctl daemon-reload
+    if [[ $state =~ ^(active|activating)$ ]]; then
+        systemctl -q start "$unit"
+    fi
+    return "$ret"
+}
+
+# app_must_start <name> <unit> <command...>: ends an install with an error, before its lock, unless the command, such as
+# wait_http, succeeds and the unit runs: another program may answer on the app's port
+function app_must_start() {
+    "${@:3}" && systemctl -q is-active "$2" && return 0
+    echo_error "$1 did not start (journalctl -u $2)"
+    exit 1
+}
+
+# server_ip: prints the server's IPv4 address, the one its connections to the internet leave from
+function server_ip() {
+    ip route get 1 | sed -n 's/^.*src \([0-9.]*\) .*$/\1/p'
+}
+
+# app_docs <app>: prints the docs of <app> for echo_docs: its project page when swizzin.ltd has no page for it, else applications/<app>
+function app_docs() {
+    case $1 in
+        filebrowserquantum) echo https://github.com/gtsteffaniak/filebrowser ;;
+        swizdash) echo https://github.com/3z3qu13l/swizzin-dashboard ;;
+        *) echo "applications/$1" ;;
+    esac
+}

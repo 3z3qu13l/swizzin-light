@@ -1,0 +1,13 @@
+<?php
+
+// packages
+$L['FFMPEG'] = 'A complete, cross-platform solution to record, convert and stream audio and video.';
+$L['FILEBROWSERQUANTUM'] = 'FileBrowser Quantum is a modern fork of FileBrowser: browse, edit, search and share your files from a web browser.';
+$L['JELLYFIN'] = 'A TV, Film and Music media streaming player, forked from Emby to keep it free and open-source.';
+$L['LETSENCRYPT'] = 'A tool to generate and manage SSL Certificates the easy and automated way.';
+$L['NGINX'] = 'The web server in front of every app, installed with the first one.';
+$L['QBITTORRENT'] = 'qBittorrent is an open-source software alternative to µTorrent based on the Qt toolkit and libtorrent-rasterbar library.';
+$L['RTORRENT'] = 'rTorrent is a quick and efficient BitTorrent client written in C++ that uses the libTorrent library that provides a terminal-based user interface.';
+$L['RUTORRENT'] = 'A web interface for rTorrent, overflowing with functionality and plugin extensibility.';
+$L['SWIZDASH'] = 'A modern web dashboard to start, stop, install and monitor your apps and your server.';
+$L['VSFTPD'] = 'An FTP server to access your files remotely, over TLS.';

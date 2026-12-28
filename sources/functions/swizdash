@@ -1,0 +1,191 @@
+#!/bin/bash
+# swizdash dashboard helpers
+# https://github.com/3z3qu13l/swizzin-dashboard
+
+swizdash_dir="/opt/swizdash"
+# The release box installs, and its SHA-256: an archive changed on GitHub afterwards is refused.
+# A new swizdash release is installed by updating both here (box update, then box upgrade swizdash).
+# box upgrade swizdash skips everything while the pin is unchanged: a change to its unit, sudo rule or nginx conf
+# needs a new pin, or a scripts/update/swizdash.sh that applies it.
+swizdash_version="0.1.38"
+swizdash_sha256="11d99b74476cd830e0503fd0a229a502488dd115aabc101760149a8c9beb94e1"
+swizdash_release="https://github.com/3z3qu13l/swizzin-dashboard/releases/download/v${swizdash_version}/swizdash.tar.gz"
+
+#shellcheck source=sources/functions/utils
+. /etc/swizzin/sources/functions/utils
+#shellcheck source=sources/functions/npm
+. /etc/swizzin/sources/functions/npm
+
+# The Node.js npm_install puts in /usr/bin, never the one in root's PATH: an nvm node there
+# may be too old, or sit in root's home, out of the service's reach, and change with nvm.
+swizdash_node="/usr/bin/node"
+
+# Installs the pinned release in $swizdash_dir (release_swap): when swizdash runs, it starts again on the new release,
+# which must answer, else the previous release and its usage history are put back. SWIZDASH_ARCHIVE installs a local
+# archive instead.
+function swizdash_download() {
+    local archive new="${swizdash_dir}.new"
+    if (($(_node_major) < nodesource_major)); then npm_install; fi
+    if (($(_node_major) < nodesource_major)); then
+        echo_error "swizdash needs Node.js ${nodesource_major} or newer in ${swizdash_node}, found: $("$swizdash_node" -v 2> /dev/null || echo none)"
+        exit 1
+    fi
+    archive=$(mktemp) || exit 1
+    tmp_cleanup_add "$archive" "$new"
+    if [[ -n $SWIZDASH_ARCHIVE ]]; then
+        cp "$SWIZDASH_ARCHIVE" "$archive" || {
+            echo_error "Could not read ${SWIZDASH_ARCHIVE}"
+            exit 1
+        }
+    else
+        # a truncated or altered download must never reach root
+        release_fetch "swizdash ${swizdash_version}" "$swizdash_release" "$archive" "$swizdash_sha256"
+    fi
+    rm -rf "$new"
+    mkdir -p "$new"
+    tar -xzf "$archive" -C "$new" --strip-components=1 --no-same-owner >> "$log" 2>&1 || {
+        echo_error "The swizdash archive is damaged"
+        exit 1
+    }
+    # root owns the code: the dashboard user must not be able to change what root runs
+    chown -R root:root "$new"
+    chmod -R u=rwX,go=rX "$new"
+
+    # the units the release runs with, its health check included
+    swizdash_units
+    systemctl daemon-reload
+    # the socket, not the service: stopping it stops the service too (Requires=), and no request starts the service
+    # halfway through the swap
+    release_swap swizdash swizdash.socket "$swizdash_dir" "$swizdash_version" \
+        "$(release_installed_version "$swizdash_dir")" _swizdash_answers swizdash /var/lib/swizdash \
+        history.db history.db-wal history.db-shm
+    swizdash_helper
+    return 0
+}
+
+# Waits up to a minute for swizdash to serve its page to the master on its socket, as nginx asks: the request starts
+# it. The token goes through a root-only file, never the command line
+function _swizdash_answers() {
+    local cfg ret
+    cfg=$(mktemp) || return 1
+    tmp_cleanup_add "$cfg"
+    printf 'header = "X-Swizdash-Token: %s"\nheader = "X-Swizdash-User: %s"\n' "$(cat /etc/swizdash/token)" "$(_get_master_username)" > "$cfg"
+    wait_http http://localhost/ 60 -f --unix-socket /run/swizdash/http.sock -K "$cfg"
+    ret=$?
+    rm -f "$cfg"
+    return "$ret"
+}
+
+# The root helper and the only sudo rule of the dashboard user
+function swizdash_helper() {
+    # without it, the new release would run with the previous helper
+    install -o root -g root -m 0755 "${swizdash_dir}/helper/swizdash-helper" /usr/local/sbin/swizdash-helper || {
+        echo_error "Could not install the swizdash helper"
+        exit 1
+    }
+    local head="# swizdash runs unprivileged, only this helper runs as root and it checks every argument"
+    local rule="swizdash ALL=(root) NOPASSWD: /usr/local/sbin/swizdash-helper"
+    # the dashboard polls the helper: keep it out of the auth log
+    _install_sudoers swizdash "$head
+Defaults:swizdash !syslog, !logfile, !pam_session
+$rule" || {
+        echo_error "Could not write the swizdash sudo rule"
+        exit 1
+    }
+}
+
+# Shared secret nginx adds to each request: other local processes cannot reach the socket without it
+function swizdash_token() {
+    mkdir -p /etc/swizdash
+    if [[ ! -s /etc/swizdash/token ]]; then
+        (
+            umask 077
+            head -c 32 /dev/urandom | base64 | tr -d '/+=\n' > /etc/swizdash/token
+        )
+    fi
+    chown root:swizdash /etc/swizdash /etc/swizdash/token
+    chmod 0750 /etc/swizdash
+    chmod 0640 /etc/swizdash/token
+    # read by the nginx master process as root, workers and local users cannot read it
+    (
+        umask 077
+        echo "proxy_set_header X-Swizdash-Token \"$(cat /etc/swizdash/token)\";" > /etc/nginx/swizdash-token.conf
+    )
+}
+
+# Writes swizdash.socket and swizdash.service, without enabling, starting or stopping them
+function swizdash_units() {
+    local master
+    master=$(_get_master_username)
+    # systemd opens the socket for nginx: the user www-data, never its group, in which an admin may have put users
+    cat > /etc/systemd/system/swizdash.socket << 'SOCKET'
+[Unit]
+Description=swizdash dashboard socket
+
+[Socket]
+ListenStream=/run/swizdash/http.sock
+SocketUser=www-data
+SocketGroup=root
+SocketMode=0600
+DirectoryMode=0755
+
+[Install]
+WantedBy=sockets.target
+SOCKET
+    cat > /etc/systemd/system/swizdash.service << SERVICE
+[Unit]
+Description=swizdash dashboard
+Requires=swizdash.socket
+After=swizdash.socket network.target
+
+[Service]
+# keys-visible: its own account, no user's keys are open to it
+User=swizdash
+Group=swizdash
+WorkingDirectory=${swizdash_dir}
+Environment=NODE_ENV=production
+Environment=SWIZDASH_MASTER=${master}
+# outside the sandbox (+), before the service's own: a /var/log emptied at boot (log2ram) would lack it. The - of
+# ReadWritePaths lets systemd set up this command's namespace while it is missing
+ExecStartPre=+/usr/bin/install -d -o root -g swizdash -m 0750 /var/log/swizdash /var/log/swizdash/jobs
+ExecStart=${swizdash_node} --disable-warning=ExperimentalWarning ${swizdash_dir}/server/main.ts
+StateDirectory=swizdash
+StateDirectoryMode=0750
+Restart=on-failure
+RestartSec=5
+# The root helper runs inside this sandbox too, which limits what a bug in it could overwrite: it reads, and writes
+# only its job files, its lock and sudo's state in /run. It still starts installs, removals and the backups before
+# them in their own unit (systemd-run), outside it.
+$(unit_sandbox -/var/log/swizdash /run)
+# after unit_sandbox, which sets it: sudo to the helper refuses to run with it
+NoNewPrivileges=no
+ProtectKernelLogs=yes
+ProtectHostname=yes
+ProtectClock=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+# A call outside the list fails (EPERM) instead of killing the service: Node uses some only when the CPU or kernel has them (pkey_* with memory protection keys, in no group), and
+# systemd before 255 also kills on a call newer than itself (Debian 12). Node and the helper go on without them.
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# systemd sets these filters before it switches to User=, so they do not imply NoNewPrivileges (checked: NoNewPrivs 0).
+# Left out: PrivateDevices (smartctl reads the disks),
+# MemoryDenyWriteExecute (the V8 JIT), capability limits (they bind the root helper too),
+# UMask=0027 (sudo keeps it: the helper's job files would be unreadable to the dashboard)
+
+[Install]
+WantedBy=multi-user.target
+SERVICE
+}
+
+# Writes the units, enables them and starts swizdash
+function swizdash_systemd() {
+    swizdash_units
+    systemctl stop swizdash.socket swizdash > /dev/null 2>&1
+    systemctl daemon-reload
+    systemctl enable -q swizdash.socket swizdash 2>&1 | tee -a "$log"
+    systemctl restart swizdash.socket
+    systemctl start swizdash
+}

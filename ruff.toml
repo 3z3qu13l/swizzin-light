@@ -1,0 +1,8 @@
+# Python helpers (sources/python) and their tests (tests/python). Python 3.11: Debian 12's, the oldest of the supported
+# systems
+target-version = "py311"
+line-length = 120
+
+[lint]
+# pyflakes, pycodestyle, isort, bugbear, pyupgrade
+select = ["F", "E", "W", "I", "B", "UP"]
