@@ -31,6 +31,28 @@ _apt_ignore_errors=true
 _apt_get_packages install
 check "one that fails does not hold back the others, errors ignored" "1 c | a | bad | c | " "$? $calls"
 
+# a repository: its key downloaded, then read by apt, or not
+curl() { while [[ $1 != -o ]]; do shift; done && echo key >"$2"; }
+gpg() { :; }
+_apt_wait_locks() { :; }
+apt-get() {
+    # what apt reads is not in place yet
+    ls "$list" 2>/dev/null >>/root/early
+    [[ -z $refused ]]
+}
+list=/etc/apt/sources.list.d/test.list
+add() { apt_repo_add test Test https://example.com/key /etc/apt/keyrings/test.gpg "$list" "https://example.com/debian stable main" 'test*'; }
+refused=1
+check_rc "a repository apt cannot read" 1 add
+check "leaves nothing" "" "$(ls "$list" /etc/apt/keyrings/test.gpg /etc/apt/preferences.d/swizzin-test 2>/dev/null)"
+refused=
+check_rc "one it reads" 0 add
+check "is in place, never before apt read it" "deb [signed-by=/etc/apt/keyrings/test.gpg arch=amd64] https://example.com/debian stable main 644 " "$(cat "$list") $(stat -c %a "$list") $(cat /root/early)"
+check "for its own packages" 1 "$(grep -c '^Package: test\*$' /etc/apt/preferences.d/swizzin-test)"
+refused=1
+check_rc "the same one, out of reach" 1 add
+check "stays as it was" 1 "$(grep -c '^deb ' "$list")"
+
 _apt_wait_locks() { return 1; }
 unset _apt_ignore_errors
 check_rc "a lock still held stops the script" 1 eval '(_check_dpkg_lock; exit 0)'

@@ -53,19 +53,16 @@ function _main_site() {
 trap '' INT HUP TERM
 nginx_edit_confs "the main site" "$site" "${snippets[@]}" "$nginx_login_zone_conf" -- _main_site || exit 1
 trap - INT HUP TERM
-# the client scripts write their downloads listing again only when it is missing
-for listing in $(_download_listings); do
-    rm -f "/etc/nginx/apps/${listing}.conf"
-done
 
 # each script rewrites its app's config in place, and puts the previous one back when nginx refuses the new one
 # (nginx_app_conf); no script reloads nginx meanwhile
 export SWIZZIN_NGINX_BATCH=1
+refused=()
 for script in /etc/swizzin/scripts/nginx/*.sh; do
     app=$(basename "$script" .sh)
     [[ -f /install/.$app.lock ]] || continue
     echo_progress_start "Reinstalling nginx config for $app"
-    bash "$script"
+    bash "$script" || refused+=("$app")
     echo_progress_done
 done
 # checked once every app's config is back
@@ -86,4 +83,8 @@ systemctl reload nginx
 #shellcheck source=sources/functions/localguard
 . /etc/swizzin/sources/functions/localguard
 local_guard_update
+if ((${#refused[@]})); then
+    echo_error "nginx is upgraded, but these apps keep their former config (above): ${refused[*]}"
+    exit 1
+fi
 echo_success "nginx upgraded, its configs written again"

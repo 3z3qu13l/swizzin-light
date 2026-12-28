@@ -61,6 +61,11 @@ check_rc "nothing to do the next time" 1 rutorrent_nginx_needed
 _rutorrent_nginx_write >/dev/null
 check "the same conf again" "$before" "$(cat "$rutorrent_nginx_conf")"
 
+: >"$rutorrent_nginx_conf"
+check_rc "a conf a full disk left empty" 0 rutorrent_nginx_needed
+_rutorrent_nginx_write >/dev/null
+check "is written again, and no copy kept" "$(_rutorrent_nginx_conf) no" "$(cat "$rutorrent_nginx_conf") $([[ -e $rutorrent_nginx_conf.bak ]] && echo yes || echo no)"
+
 # a profile box remove kept, whose number another account has now
 rm -rf "$me"
 mkdir -p "$me/settings" /srv/system

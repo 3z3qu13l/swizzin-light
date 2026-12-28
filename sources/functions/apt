@@ -403,76 +403,70 @@ apt_autoremove() {
 }
 export -f apt_autoremove
 
-# apt_pin_origin <name> <origin host> <package pattern>...: writes /etc/apt/preferences.d/swizzin-<name>, which lets the
-# repository at that host install and upgrade only the packages matching the patterns (priority 500, as the
-# distribution's). Any other package of it gets priority 1: installed only when no version of it is, never upgraded
-# from there, and never in place of a distribution package (sudo, nginx...)
-function apt_pin_origin() {
-    local name=$1 host=$2
-    shift 2
-    printf 'Package: *\nPin: origin %s\nPin-Priority: 1\n\nPackage: %s\nPin: origin %s\nPin-Priority: 500\n' \
-        "$host" "$*" "$host" > "/etc/apt/preferences.d/swizzin-${name}"
+# _apt_pin <origin host> <package pattern>...: prints the apt preferences that let the repository at that host install and
+# upgrade only the packages matching the patterns (priority 500, as the distribution's). Any other package of it gets
+# priority 1: installed only when no version of it is, never upgraded from there, and never in place of a distribution
+# package (sudo, nginx...)
+function _apt_pin() {
+    printf 'Package: *\nPin: origin %s\nPin-Priority: 1\n\nPackage: %s\nPin: origin %s\nPin-Priority: 500\n' "$1" "${*:2}" "$1"
 }
-export -f apt_pin_origin
+export -f _apt_pin
 
-# Installs a repository signing key from a URL, and only a key gpg can read. An empty or HTML keyring next to
-# a source list made every later apt run fail, and with it every box command. Usage: apt_key_install url keyring
-function apt_key_install() {
-    local url="$1" keyring="$2" tmp key rc=1
-    tmp=$(mktemp) || return 1
-    key=$(mktemp) || return 1
-    if curl -fsSL --connect-timeout 15 --max-time 60 "$url" -o "$tmp" >> "$log" 2>&1 && gpg --show-keys "$tmp" > /dev/null 2>> "$log"; then
-        # the keyring's folder is created only when missing: install -d also resets the mode of one that exists
-        # (a keyring given in /tmp made it 755)
-        if grep -q -- '-----BEGIN PGP' "$tmp"; then
-            gpg --dearmor --yes -o "$key" "$tmp" >> "$log" 2>&1
+# _apt_key <url> <file>: downloads a repository signing key, and only a key gpg can read. An empty or HTML keyring next to
+# a source list made every later apt run fail, and with it every box command
+function _apt_key() {
+    if curl -fsSL --connect-timeout 15 --max-time 60 "$1" -o "$2.download" >> "$log" 2>&1 && gpg --show-keys "$2.download" > /dev/null 2>> "$log"; then
+        if grep -q -- '-----BEGIN PGP' "$2.download"; then
+            gpg --dearmor --yes -o "$2" "$2.download" >> "$log" 2>&1
         else
-            cp "$tmp" "$key"
-        fi && { [[ -d ${keyring%/*} ]] || install -d -m 755 "${keyring%/*}"; } && install -m 644 "$key" "$keyring" && rc=0
+            cp "$2.download" "$2"
+        fi && chmod 644 "$2" && return 0
     fi
-    rm -f "$tmp" "$key"
-    if ((rc)); then echo_log_only "No valid signing key at $url"; fi
-    return "$rc"
+    echo_log_only "No valid signing key at $1"
+    return 1
 }
-export -f apt_key_install
+export -f _apt_key
+
+# _apt_put <file> <path>: puts a copy of the file in place, whole or not at all. .save: apt says nothing of such a file
+function _apt_put() {
+    install -D -m 644 "$1" "$2.save" && mv -f "$2.save" "$2" && return 0
+    rm -f "$2.save"
+    return 1
+}
+export -f _apt_put
 
 # apt_repo_add <name> <app name> <key URL> <keyring> <source list> "<URL> <suite> <component>..." <package pattern>...:
-# adds a third-party repository, signed with that key, limited to the app's own packages (apt_pin_origin <name>), then
-# runs apt_update. When the key cannot be downloaded or apt cannot read the repository (none yet for a new Debian,
-# out of reach), puts everything back as it was and fails with an error: a source apt cannot read makes every
-# box command that uses apt fail
+# adds a third-party repository, signed with that key, limited to the app's own packages (_apt_pin), and reads
+# its packages, no other source's. When the key cannot be downloaded or apt cannot read the repository (none yet for a new
+# Debian, out of reach), changes nothing and fails with an error: a source apt cannot read makes every box command that uses
+# apt fail, so it is tried aside first, and one cut at any step leaves none
 function apt_repo_add() {
-    local name=$1 app=$2 key=$3 keyring=$4 list=$5 source=$6 saved host f rc=0
+    local name=$1 app=$2 key=$3 keyring=$4 list=$5 source=$6 tmp arch host rc=1
     shift 6
-    saved=$(mktemp -d) || return 1
-    for f in "$keyring" "$list" "/etc/apt/preferences.d/swizzin-${name}"; do
-        [[ ! -f $f ]] || cp -p "$f" "$saved/" || return 1
-    done
-    if ! apt_key_install "$key" "$keyring"; then
+    # apt reads the key as an account of its own, which cannot enter a TMPDIR of root's (libpam-tmpdir)
+    tmp=$(mktemp -d /tmp/swizzin-apt.XXXXXX) || return 1
+    chmod 755 "$tmp"
+    arch=$(dpkg --print-architecture)
+    host=${source#*://}
+    echo "deb [signed-by=${tmp}/key.gpg arch=${arch}] ${source}" > "$tmp/try.list"
+    echo "deb [signed-by=${keyring} arch=${arch}] ${source}" > "$tmp/source.list"
+    _apt_pin "${host%%/*}" "$@" > "$tmp/pin"
+    # this source alone: another one of the server that fails is not this app's fault. any: apt only warns about a
+    # server it cannot reach
+    # shellcheck disable=SC2154 # log is exported by globals.sh
+    if ! _apt_key "$key" "$tmp/key.gpg"; then
         echo_error "The ${app} signing key could not be downloaded"
-        rc=1
+    elif ! _apt_wait_locks || ! apt-get update -o Dir::Etc::sourcelist="$tmp/try.list" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 \
+        -o APT::Update::Error-Mode=any >> "$log" 2>&1; then
+        echo_error "apt cannot read the ${app} repository (see $log): it is not added"
+    # the source last: without it, the key and the pin do nothing
+    elif ! _apt_put "$tmp/key.gpg" "$keyring" || ! _apt_put "$tmp/pin" "/etc/apt/preferences.d/swizzin-${name}" || ! _apt_put "$tmp/source.list" "$list"; then
+        echo_error "Could not write the ${app} repository in /etc/apt (full disk?): it is not added"
     else
-        echo "deb [signed-by=${keyring} arch=$(dpkg --print-architecture)] ${source}" > "$list"
-        host=${source#*://}
-        apt_pin_origin "$name" "${host%%/*}" "$*"
-        # this source alone: another one of the server that fails is not this app's fault. any: apt only warns about a
-        # server it cannot reach
-        # shellcheck disable=SC2154 # log is exported by globals.sh
-        if ! _apt_wait_locks || ! apt-get update -o Dir::Etc::sourcelist="$list" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 \
-            -o APT::Update::Error-Mode=any >> "$log" 2>&1; then
-            echo_error "apt cannot read the ${app} repository (see $log): it is not added"
-            rc=1
-        fi
+        rc=0
     fi
-    if ((rc)); then
-        for f in "$keyring" "$list" "/etc/apt/preferences.d/swizzin-${name}"; do
-            if [[ -f $saved/${f##*/} ]]; then mv -f "$saved/${f##*/}" "$f"; else rm -f "$f"; fi
-        done
-    fi
-    rm -rf "$saved"
-    ((rc)) && return 1
-    # shellcheck disable=SC2119 # its arguments are optional
-    apt_update
+    rm -rf "$tmp"
+    return "$rc"
 }
 export -f apt_repo_add
 

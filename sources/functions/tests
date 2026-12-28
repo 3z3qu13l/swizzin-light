@@ -193,11 +193,16 @@ _local_guarded() {
     nft list table inet swizzin_local 2> /dev/null | grep -qE "tcp dport $1 meta skuid "
 }
 
-# check_local_guard <name> <port>: fails unless the loaded rules of local_guard_update cover this port and the account of
-# another person (the last uid they may have, which nobody has) cannot connect to it. Run once the app listens, else a
-# refused connection proves nothing
+# check_local_guard <name> <port>: fails unless the app listens on this server only, the loaded rules of local_guard_update
+# cover this port and the account of another person (the last uid they may have, which nobody has) cannot connect to it. Run
+# once the app listens, else a refused connection proves nothing
 check_local_guard() {
-    local uid
+    local uid open
+    open=$(ss -Hltn "sport = :$2" | awk '$4 !~ /^(127\.|\[::1\]|\[::ffff:127\.)/ {print $4}' | paste -sd ' ')
+    if [[ -n $open ]]; then
+        echo_warn "$1 answers the network without nginx, on ${open}: run box upgrade nginx, or set 127.0.0.1 in its settings"
+        return 1
+    fi
     uid=$(awk '$1 == "UID_MAX" {print $2}' /etc/login.defs)
     echo_log_only "Checking that other local accounts cannot connect to port $2"
     if ! _local_guarded "$2"; then

@@ -75,13 +75,18 @@ cat_config
 echo_progress_done "Fancyindex installed"
 
 nginx_unit_restart
-if nginx_config_ok; then
-    echo_progress_start "Restarting nginx"
-    systemctl restart nginx
-    echo_progress_done "Nginx restarted"
-else
-    echo_error "nginx refused its config (above) and was not restarted: fix it, then run systemctl restart nginx"
+if ! nginx_config_ok; then
+    echo_error "nginx refused its config (above): fix it, then run box install nginx again"
+    exit 1
 fi
+echo_progress_start "Restarting nginx"
+# several tries within a minute, a port still taken, reach its start limit (nginx_unit_restart)
+systemctl reset-failed nginx 2> /dev/null
+if ! systemctl restart nginx >> "$log" 2>&1; then
+    echo_error "nginx does not start (journalctl -u nginx), is another program on port 80 or 443? Then run box install nginx again"
+    exit 1
+fi
+echo_progress_done "Nginx restarted"
 
 restart_php_fpm
 nginx_f2b_jail_write

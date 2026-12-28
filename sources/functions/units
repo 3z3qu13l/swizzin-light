@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # units: the systemd unit of each app, and what swizdash's catalog knows of it, for box logs and box status, and the unit of
-# an app that runs as the master, written
+# an app that runs as the master, written at its install and brought up to date by box update
 
 # app_unit <app>: prints the app's unit, nothing for an app without one (ffmpeg, ruTorrent). rTorrent and qBittorrent run as
 # an instance named after the master, the form swizdash's catalog knows them in
@@ -20,14 +20,14 @@ function catalog_rows() {
     jq -r ".apps[] | [.id] + ($1 | map(. // \"\" | tostring)) | join(\"\\u001f\")" /opt/swizdash/catalog/apps.json 2> /dev/null
 }
 
-# unit_write <unit> <user> <description> <ExecStart> [<[Service] line>...]: writes /etc/systemd/system/<unit>.service, a
-# program that runs as the user (%i for a template, <unit> ending in @), then reloads systemd. It writes media, so in any
-# folder of the user (unit_sandbox full), but never sees their keys (unit_hide_keys). The lines go last: one of them replaces
-# the setting above. Needs sources/functions/utils
-function unit_write() {
-    local unit=$1 user=$2 description=$3 exec=$4
-    shift 4
-    cat > "/etc/systemd/system/${unit}.service" << EOF
+# unit_text <user> <description> <ExecStart> [<[Service] line>...]: prints the unit of a program that runs as the user (%i for
+# a template). It writes media, so in any folder of the user (unit_sandbox full), but never sees their keys (unit_hide_keys).
+# The lines go last: one of them replaces the setting above. Needs sources/functions/utils
+function unit_text() {
+    local user=$1 description=$2 exec=$3
+    shift 3
+    cat << EOF
+# Written by swizzin, again by box update: your changes go in a drop-in (systemctl edit)
 [Unit]
 Description=${description}
 Wants=network-online.target
@@ -47,5 +47,38 @@ $(printf '%s\n' "$@")
 [Install]
 WantedBy=multi-user.target
 EOF
-    systemctl daemon-reload
+}
+
+# unit_write <unit> <content>: writes /etc/systemd/system/<unit>.service (<unit> ends in @ for a template), then reloads
+# systemd. Fails, with a message and the former one left whole, when it cannot
+function unit_write() {
+    local file=/etc/systemd/system/$1.service tmp
+    if tmp=$(mktemp "$file.XXXXXX") && printf '%s\n' "$2" > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$file"; then
+        systemctl daemon-reload
+        return
+    fi
+    rm -f "$tmp"
+    echo_error "Could not write ${file} (full disk?)"
+    return 1
+}
+
+# unit_update <app> <content>: brings the unit of an installed app up to date, for box update: the protections added since its
+# install. Restarts it when it runs, and puts the former unit back, with a message and a failure, when it does not stay up.
+# Does nothing when the unit is right. Run it in a subshell: it ignores the Ctrl-C from there on. Needs sources/functions/utils
+function unit_update() {
+    local unit name old running
+    unit=$(app_unit "$1")
+    # rtorrent@<user>: its template
+    name=${unit/@*/@}
+    old=$(cat "/etc/systemd/system/$name.service" 2> /dev/null)
+    [[ $old != "$2" ]] || return 0
+    mapfile -t running < <(units_running "$unit")
+    # cut before the check, the new unit would pass for a good one at the next box update
+    trap '' INT HUP TERM
+    unit_write "$name" "$2" || return 1
+    echo_info "The service of $1 is brought up to date${running:+, it restarts}"
+    restart_checked "The service of $1" "${running[@]}" && return 0
+    [[ -n $old ]] && unit_write "$name" "$old" && restart_checked "The service of $1" "${running[@]}" &&
+        echo_warn "The former service of $1 is back, and runs"
+    return 1
 }

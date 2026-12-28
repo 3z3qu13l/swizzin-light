@@ -28,15 +28,14 @@ if [ -f /install/.rutorrent.lock ]; then
         rm -rf "${cqbdir}.new"
     fi
 
-    if [[ -d /srv/rutorrent/plugins/geoip ]] && [[ ! -f /etc/systemd/system/swizzin-rutorrent-geoip.timer || ! -d /srv/rutorrent/plugins/geoip-dbip ]]; then
+    if [[ -d /srv/rutorrent/plugins/geoip ]] && [[ ! -f $rutorrent_geoip_unit.timer || ! -d /srv/rutorrent/plugins/geoip-dbip ]]; then
         # its database or geoip-dbip could not be installed
         rutorrent_plugin_confs
         if rutorrent_geoip_wanted; then
             rutorrent_geoip_setup
             rutorrent_php_restart
         fi
-    elif [[ -f /etc/systemd/system/swizzin-rutorrent-geoip.service ]] && ! cmp -s /etc/swizzin/scripts/rutorrent-geoip "$RUTORRENT_GEOIP_BIN"; then
-        # the unit runs a copy of the script, out of the homes it hides: a newer script
+    elif [[ -f $rutorrent_geoip_unit.service ]]; then
         rutorrent_geoip_setup
     fi
     # the geoip plugin keeps the comments users write on peers in an SQLite file. The package of the PHP swizzin

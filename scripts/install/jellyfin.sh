@@ -72,7 +72,9 @@ _keep_user_conf "$owner" "$jellyfin_xml" RequireHttps CertificatePath Certificat
   <EnableUPnP>false</EnableUPnP>
   <EnableRemoteAccess>true</EnableRemoteAccess>
   <LocalNetworkSubnets />
-  <LocalNetworkAddresses />
+  <LocalNetworkAddresses>
+    <string>127.0.0.1</string>
+  </LocalNetworkAddresses>
   <KnownProxies />
 </NetworkConfiguration>
 CONFIG
@@ -104,12 +106,11 @@ if systemctl -q is-active jellyfin; then
 fi
 systemctl -q restart "jellyfin.service"
 jellyfin_finish_wizard || install_no_login jellyfin Jellyfin
-# stopped before the drop-in goes: a restart right after the nginx script's start waits for its stop timeout, then kills it
+# after the wizard: /jellyfin has no site password. Before the drop-in goes: Jellyfin stays closed to the network when its
+# address cannot be set. Stopped first, once: a restart right after a start waits for its stop timeout, then kills it
 systemctl stop jellyfin
-firststart_online jellyfin
-#
-# after the wizard: /jellyfin has no site password, and nginx reaches Jellyfin from 127.0.0.1
 nginx_app_setup jellyfin Jellyfin
+firststart_online jellyfin
 systemctl start jellyfin
 app_must_start Jellyfin jellyfin wait_http "$(_jellyfin_api)/System/Info/Public" 300 -fk
 #

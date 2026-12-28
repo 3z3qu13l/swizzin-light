@@ -187,6 +187,12 @@ function qbittorrent_build() {
     check_swap_off
 }
 
+# qbittorrent_unit: prints its unit. It saves the state of each torrent when it stops, minutes with thousands of them or on a
+# slow disk: killed before the end, it checks them all again
+function qbittorrent_unit() {
+    unit_text %i "qBittorrent-nox for %i" /usr/bin/qbittorrent-nox TimeoutStopSec=300
+}
+
 # qbittorrent_config <user>: writes the config of the user's qBittorrent, on a free port of 127.0.0.1, with their swizzin
 # login, and its folders. Fails, with a message, when it cannot
 function qbittorrent_config() {
@@ -245,18 +251,20 @@ function qbittorrent_webui_setting() {
     _as_user "$1" awk -F= -v k="$2" '/^\[/ {s = $0} s == "[WebUI]" && $1 == k {print $2; f = 1; exit} s == "[Preferences]" && $1 == "WebUI\\" k && !o {o = 1; v = $2} END {if (!f && o) print v}' "/home/$1/.config/qBittorrent/qBittorrent.conf" 2> /dev/null
 }
 
-# qbittorrent_chpasswd <user> <password>: box chpasswd: the user's WebUI password, qBittorrent stopped meanwhile
+# qbittorrent_chpasswd <user> <password>: box chpasswd: the user's WebUI password, qBittorrent stopped meanwhile. Fails,
+# with a warning, when it keeps the old one
 function qbittorrent_chpasswd() {
     local hash
     hash=$(printf %s "$2" | swizpy swizlogin qbittorrent 2>> "$log")
     # the hash through the environment, out of the process list; 5.3 keeps it as Password_PBKDF2 in [WebUI]
     # it fails when the file has no password to change
-    # shellcheck disable=SC2015,SC2016 # it warns when either fails; the $ are awk's
+    # shellcheck disable=SC2016 # the $ are awk's
     [[ -n $hash ]] && QBT_HASH="\"@ByteArray($hash)\"" while_stopped "qbittorrent@$1" _rewrite_file "$1" "/home/$1/.config/qBittorrent/qBittorrent.conf" awk '
         /^\[/ {s = $0}
         index($0, "WebUI\\Password") == 1 {print "WebUI\\Password_PBKDF2=" ENVIRON["QBT_HASH"]; n++; next}
         s == "[WebUI]" && /^Password_PBKDF2=/ {print "Password_PBKDF2=" ENVIRON["QBT_HASH"]; n++; next}
         {print}
-        END {exit !n}' ||
-        echo_warn "Could not change the qBittorrent password of $1 (see $log)"
+        END {exit !n}' && return 0
+    echo_warn "Could not change the qBittorrent password of $1 (see $log)"
+    return 1
 }

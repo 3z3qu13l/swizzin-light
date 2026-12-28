@@ -9,8 +9,8 @@
 
 port=$(qbittorrent_webui_setting "$(_get_master_username)" Port)
 # the user can edit their config: only a port number goes into nginx
-if ! _valid_port "$port"; then
-    echo_error "qBittorrent has no valid WebUI port: its nginx config is not written"
+if ! _valid_port "$port" || _port_elsewhere qbittorrent "$port"; then
+    echo_error "qBittorrent has no valid WebUI port, or another app's: its nginx config is not written"
     exit 1
 fi
 
