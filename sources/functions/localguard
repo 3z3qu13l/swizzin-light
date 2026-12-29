@@ -39,13 +39,12 @@ function _local_guard_entries() (
 # What is allowed is accepted, then the rest dropped: meta skuid matches nothing on a packet without a socket (a SYN-ACK sent
 # with a syncookie), which a != test would let through
 function _local_guard_rules() {
-    local port account mode uid master_uid uid_min uid_max system clients rules=''
+    local port account mode uid master_uid uid_max system clients rules=''
     master_uid=$(id -u "$(_get_master_username)")
-    uid_min=$(awk '$1 == "UID_MIN" {print $2}' /etc/login.defs)
-    uid_max=$(awk '$1 == "UID_MAX" {print $2}' /etc/login.defs)
+    uid_max=$(_uid_limit UID_MAX)
     # not the uids above 65535, which any account can take in a user namespace
-    system="0-$((${uid_min:-1000} - 1))"
-    ((${uid_max:=60000} >= 65535)) || system+=", $((uid_max + 1))-65535"
+    system="0-$(($(_uid_limit UID_MIN) - 1))"
+    ((uid_max >= 65535)) || system+=", $((uid_max + 1))-65535"
     while read -r port account mode; do
         # Jellyfin's comes from its settings file: below 1024, the rule could close nginx or SSH
         { _valid_port "$port" && ((10#$port >= 1024)) && uid=$(id -u "$account" 2> /dev/null); } || continue
@@ -110,7 +109,7 @@ function local_guard_update() {
 # before the network is up, and the drop-in $local_guard_nft_dropin, which loads it again each time nftables.service
 # starts, reloads or stops: /etc/nftables.conf, and the stop, flush every table
 function _local_guard_unit_write() {
-    local unit dropin changed=
+    local unit dropin written=()
     unit=$(
         cat << UNIT
 [Unit]
@@ -137,16 +136,9 @@ UNIT
     )
     # "-": nftables' own start or stop never fails for it
     dropin=$(printf '%s\n' '[Service]' "ExecStartPost=-$1 -f ${local_guard_file}" "ExecReload=-$1 -f ${local_guard_file}" "ExecStopPost=-$1 -f ${local_guard_file}")
-    if [[ $(cat "$local_guard_unit" 2> /dev/null) != "$unit" ]]; then
-        printf '%s\n' "$unit" > "$local_guard_unit"
-        changed=1
-    fi
-    if [[ $(cat "$local_guard_nft_dropin" 2> /dev/null) != "$dropin" ]]; then
-        mkdir -p "${local_guard_nft_dropin%/*}"
-        printf '%s\n' "$dropin" > "$local_guard_nft_dropin"
-        changed=1
-    fi
-    [[ -z $changed ]] || systemctl daemon-reload
+    write_if_changed "$local_guard_unit" "$unit"
+    write_if_changed "$local_guard_nft_dropin" "$dropin"
+    ((${#written[@]} == 0)) || systemctl daemon-reload
     # not when it is: each enable has systemd read all its units again
     systemctl -q is-enabled swizzin-local-guard 2> /dev/null || systemctl enable -q swizzin-local-guard >> "$log" 2>&1
 }

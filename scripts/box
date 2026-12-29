@@ -520,13 +520,12 @@ function _fix_downloads() {
 # Jellyfin reads the folders the admin chooses through named ACLs, never through the master's group, which also reaches
 # everything group-readable in the home
 function _media_access() {
-    local a=$2 dir=$3 uid uid_min out dirs
+    local a=$2 dir=$3 uid out dirs
     uid=$(id -u -- "$a" 2> /dev/null)
-    uid_min=$(awk '$1 == "UID_MIN" {print $2}' /etc/login.defs)
     if [[ -z $uid ]]; then
         echo_error "There is no account named $a: is the app installed?"
         exit 1
-    elif ((uid == 0 || uid >= ${uid_min:-1000})); then
+    elif ((uid == 0 || uid >= $(_uid_limit UID_MIN))); then
         echo_error "$a is not a system account, such as jellyfin"
         exit 1
     fi
@@ -902,7 +901,7 @@ case "$1" in
         exit 0
         ;;
     "help" | "-h" | "--help")
-        _help "$0"
+        _help
         exit 0
         ;;
     "install" | "it")

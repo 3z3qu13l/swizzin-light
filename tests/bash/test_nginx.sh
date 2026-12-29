@@ -19,6 +19,7 @@ check "the first name" example.com "$(nginx_main_host)"
 nginx_http2_directive() { true; }
 check_rc "a main site without a certificate has no head to give" 1 nginx_ssl_server_head 10500
 printf '  ssl_certificate /etc/ssl/a.pem;\n  ssl_certificate_key /etc/ssl/a.key;\n' >>"$site"
+check "its certificate and its key" "/etc/ssl/a.pem /etc/ssl/a.key" "$(nginx_main_setting ssl_certificate) $(nginx_main_setting ssl_certificate_key)"
 check "swizdash's server block, on the port given" "listen 10500 ssl;" "$(nginx_ssl_server_head 10500 | sed -n '1s/^ *//p')"
 
 systemctl() { :; }

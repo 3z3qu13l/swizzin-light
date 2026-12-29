@@ -53,17 +53,9 @@ function update_nginx() {
     nginx_before=$(_nginx_conf_sum /etc/nginx)
     # first, whatever fails below: the apps' confs include it
     nginx_proxy_app_snippet
-    # Install missing nginx packages
-    LIST=(php-fpm php-cli php-xml php-curl php-xmlrpc php-mbstring php-zip)
-    apt_install "${LIST[@]}"
-    # Include php functions and set vars
     #shellcheck source=sources/functions/php
     . /etc/swizzin/sources/functions/php
-    phpversion=$(php_service_version)
-    # php-opcache is a virtual package on Debian 13, which apt_install always takes for missing: its versioned one is checked
-    if ! check_installed "php${phpversion}-opcache"; then
-        apt_install php-opcache
-    fi
+    php_install
     php_settings
 
     #shellcheck source=sources/functions/fancyindex

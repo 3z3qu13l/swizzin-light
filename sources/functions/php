@@ -1,5 +1,12 @@
 #!/bin/bash
-# PHP-FPM, whose ruTorrent runs in a pool of its own: restart it, the installed version, swizzin's php.ini settings
+# PHP-FPM, whose ruTorrent runs in a pool of its own: install it, restart it, the installed version, swizzin's php.ini settings
+
+# php_install: installs PHP-FPM and the modules ruTorrent uses, those missing only
+function php_install() {
+    apt_install php-fpm php-cli php-xml php-curl php-mbstring php-zip
+    # php-opcache is a virtual package on Debian 13, which apt_install always takes for missing: its versioned one is checked
+    check_installed "php$(php_service_version)-opcache" || apt_install php-opcache
+}
 
 # restart_php_fpm: restarts the PHP-FPM of php_service_version, and ruTorrent's with it (PartOf)
 function restart_php_fpm() {

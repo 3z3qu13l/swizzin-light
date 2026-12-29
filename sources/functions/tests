@@ -181,14 +181,14 @@ check_local_guard() {
         echo_warn "$1 answers the network without nginx, on ${open}: run box upgrade nginx, or set 127.0.0.1 in its settings"
         return 1
     fi
-    uid=$(awk '$1 == "UID_MAX" {print $2}' /etc/login.defs)
+    uid=$(_uid_limit UID_MAX)
     echo_log_only "Checking that other local accounts cannot connect to port $2"
     if ! _local_guarded "$2"; then
         echo_warn "$1 is open to every local account on port $2, no rule keeps them out: run box upgrade nginx"
         return 1
     fi
     # shellcheck disable=SC2016 # $1 is the inner bash's argument
-    if (cd / && setpriv --reuid="${uid:-60000}" --regid="${uid:-60000}" --clear-groups -- timeout 10 bash -c ': > "/dev/tcp/127.0.0.1/$1"' bash "$2") 2> /dev/null; then
+    if (cd / && setpriv --reuid="$uid" --regid="$uid" --clear-groups -- timeout 10 bash -c ': > "/dev/tcp/127.0.0.1/$1"' bash "$2") 2> /dev/null; then
         echo_warn "$1 took a connection from another local account on port $2"
         return 1
     fi

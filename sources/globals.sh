@@ -31,6 +31,10 @@ export GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=60 GIT_TERMINAL_PRO
 #shellcheck source=sources/functions/ask
 . /etc/swizzin/sources/functions/ask
 
+# The config files swizzin writes whole
+#shellcheck source=sources/functions/files
+. /etc/swizzin/sources/functions/files
+
 # A script to offer user and password management functions
 #shellcheck source=sources/functions/users
 . /etc/swizzin/sources/functions/users

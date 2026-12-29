@@ -1,0 +1,20 @@
+#!/bin/bash
+# files: the config files swizzin writes whole
+
+# write_if_changed <file> <content> [<mode>]: writes the file, 644 or in that mode, when it does not hold that, and adds it to the
+# array written. Beside it, then renamed: a full disk or a stop halfway leaves the former one whole. Fails, with a message, when
+# it cannot. Not for a file in a home, nor for one an app or the admin edits
+function write_if_changed() {
+    local tmp
+    [[ ! -f $1 || $(cat "$1") != "$2" ]] || return 0
+    # .new: logrotate reads every file of its folder but those
+    if mkdir -p "${1%/*}" && tmp=$(mktemp --suffix=.new "$1.XXXXXX") && printf '%s\n' "$2" > "$tmp" && chmod "${3:-644}" "$tmp" && mv -f "$tmp" "$1"; then
+        written+=("$1")
+        return 0
+    fi
+    rm -f "$tmp"
+    # not on stdout, which some callers write in a config
+    echo_error "Could not write $1 (full disk?)" >&2
+    return 1
+}
+export -f write_if_changed
