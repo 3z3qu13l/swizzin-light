@@ -112,4 +112,7 @@ for typed in "" 203.0.113 203.0.113.256 203.0.113.7. 203.0.113.07 "203.0.113.7 x
     check "not an address: '$typed'" 1 "$(record 192.168.1.20 "" "$typed" | cut -c1)"
 done
 
+check "an answer that is neither yes nor no" "LE_BOOL_CF must be yes or no, not oui" \
+    "$(LE_HOSTNAME=example.com LE_DEFAULTCONF=YES LE_BOOL_CF=oui bash /etc/swizzin/scripts/install/letsencrypt.sh 2>&1 | grep -o 'LE_.*oui')"
+
 exit "$fails"

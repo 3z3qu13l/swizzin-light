@@ -15,6 +15,26 @@
 #shellcheck source=sources/functions/nginx
 . /etc/swizzin/sources/functions/nginx
 
+# _le_ask <variable> <its value> <question>: true for yes: that value (yes or no), else the admin's answer. Exits on another value
+function _le_ask() {
+    case ${2,,} in
+        '') ask "$3" ;;
+        yes) return 0 ;;
+        no) return 1 ;;
+        *)
+            echo_error "$1 must be yes or no, not $2"
+            exit 1
+            ;;
+    esac
+}
+
+# _le_cf_ok <what failed> <answer>: exits, with Cloudflare's answer, when it is not a success
+function _le_cf_ok() {
+    jq -e '.success == true' <<< "$2" > /dev/null 2>&1 && return 0
+    echo_error "$1 FAILED. DUMPING RESULTS:\n$2"
+    exit 1
+}
+
 if [[ -z $LE_HOSTNAME ]]; then
     echo_query "Enter domain name to secure with LE"
     read -re hostname
@@ -27,30 +47,13 @@ if [[ ! $hostname =~ ^[A-Za-z0-9*.-]+$ ]]; then
     exit 1
 fi
 
-if [[ -z $LE_DEFAULTCONF ]]; then
-    if ask "Do you want to apply this certificate to your swizzin default conf?"; then
-        main=yes
-    else
-        main=no
-    fi
-else
-    main=$LE_DEFAULTCONF
-fi
+if _le_ask LE_DEFAULTCONF "$LE_DEFAULTCONF" "Do you want to apply this certificate to your swizzin default conf?"; then main=yes; else main=no; fi
 
 if [[ -n $LE_CF_TOKEN ]] || [[ -n $LE_CF_API ]] || [[ -n $LE_CF_EMAIL ]] || [[ -n $LE_CF_ZONE ]]; then
     LE_BOOL_CF=yes
 fi
 
-if [[ -z $LE_BOOL_CF ]]; then
-    if ask "Is your DNS managed by CloudFlare?"; then
-        cf=yes
-    else
-        cf=no
-    fi
-else
-    [[ $LE_BOOL_CF = "yes" ]] && cf=yes
-    [[ $LE_BOOL_CF = "no" ]] && cf=no
-fi
+if _le_ask LE_BOOL_CF "$LE_BOOL_CF" "Is your DNS managed by CloudFlare?"; then cf=yes; else cf=no; fi
 
 if [[ ${cf} == yes ]]; then
 
@@ -58,16 +61,7 @@ if [[ ${cf} == yes ]]; then
         LE_CF_ZONEEXISTS=no
     fi
 
-    if [[ -z $LE_CF_ZONEEXISTS ]]; then
-        if ask "Does the record for this subdomain already exist?"; then
-            record=yes
-        else
-            record=no
-        fi
-    else
-        [[ $LE_CF_ZONEEXISTS = "yes" ]] && record=yes
-        [[ $LE_CF_ZONEEXISTS = "no" ]] && record=no
-    fi
+    if _le_ask LE_CF_ZONEEXISTS "$LE_CF_ZONEEXISTS" "Does the record for this subdomain already exist?"; then record=yes; else record=no; fi
 
     # a token limited to the zone can do less than the global API key, which can change anything on the account
     token=$LE_CF_TOKEN
@@ -106,11 +100,7 @@ if [[ ${cf} == yes ]]; then
 
         valid=$(le_cf_api GET user)
     fi
-    if ! jq -e '.success == true' <<< "$valid" > /dev/null 2>&1; then
-        message="API CALL FAILED. DUMPING RESULTS:\n$valid"
-        echo_error "$message"
-        exit 1
-    fi
+    _le_cf_ok "API CALL" "$valid"
 
     if [[ ${record} == no ]]; then
 
@@ -131,24 +121,16 @@ if [[ ${cf} == yes ]]; then
             exit 1
         fi
         records=$(le_cf_api GET "zones/$zoneid/dns_records?type=A&name=$hostname")
-        if ! jq -e '.success == true' <<< "$records" > /dev/null 2>&1; then
-            echo_error "API CALL FAILED. DUMPING RESULTS:\n$records"
-            exit 1
-        elif jq -e --arg name "$hostname" 'any(.result[]?; .name == $name)' <<< "$records" > /dev/null 2>&1; then
+        _le_cf_ok "API CALL" "$records"
+        if jq -e --arg name "$hostname" 'any(.result[]?; .name == $name)' <<< "$records" > /dev/null 2>&1; then
             echo_info "DNS record for $hostname already exists, left unchanged"
         else
             le_record_ip "$hostname" || exit 1
             # not proxied: Cloudflare's proxy only passes a few HTTP ports, and would cut SSH, FTP and the apps on their own port
             addrecord=$(le_cf_api POST "zones/$zoneid/dns_records" \
                 "$(jq -nc --arg name "$hostname" --arg ip "$ip" '{type: "A", name: $name, content: $ip, proxied: false}')")
-            if ! jq -e '.success == true' <<< "$addrecord" > /dev/null 2>&1; then
-                message="API UPDATE FAILED. DUMPING RESULTS:\n$addrecord"
-                echo_error "$message"
-                exit 1
-            else
-                message="DNS record added for $hostname at $ip"
-                echo_info "$message"
-            fi
+            _le_cf_ok "API UPDATE" "$addrecord"
+            echo_info "DNS record added for $hostname at $ip"
         fi
     fi
 fi
