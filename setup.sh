@@ -174,8 +174,8 @@ function _option_parse() {
     # Generate a password if it is specifically empty, for a new master only
     if [[ -z $pass && -n ${pass+x} && ! -f /root/.master.info ]]; then
         pass=$(_random_password)
-        echo_info "Generating random password"
-        echo -e "\tPass = $pass"
+        # not shown: a host that runs setup on its own keeps what it prints
+        echo_info "No password given: one is made, read it in /root/.master.info once setup is done"
     fi
 
     if [[ $unattend = "true" ]]; then
