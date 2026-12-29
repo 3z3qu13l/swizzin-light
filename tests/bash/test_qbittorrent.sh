@@ -20,7 +20,8 @@ systemctl() {
 export -f systemctl
 echo active >/root/unit
 conf=/home/master1/.config/qBittorrent/qBittorrent.conf
-_as_user master1 mkdir -p "${conf%/*}"
+check_rc "its first settings" 0 qbittorrent_config master1
+check "ban after as many refused logins as fail2ban does" "$f2b_maxretry" "$(sed -n 's/^WebUI\\MaxAuthenticationFailCount=//p' "$conf")"
 # opens <password>: whether the hash of the settings is its own, made again with its salt
 opens() {
     python3 -I - "$1" "$(grep -oP 'ByteArray\(\K[^)]+' "$conf")" <<'EOF'

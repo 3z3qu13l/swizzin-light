@@ -83,6 +83,15 @@ bash /etc/swizzin/scripts/update/11-fail2ban.sh >/dev/null 2>&1
 check "the ones it listens on else, over IPv6 too" "port = 2222,15000 port = %(sshd/port)s" "$(grep '^port' "$f2b_sshd_jail" | paste -sd ' ')"
 check_rc "box test takes them" 0 f2b_jail_has_ports "$f2b_sshd_jail" 2222 15000
 check_rc "not another one, moved since" 1 f2b_jail_has_ports "$f2b_sshd_jail" 2222 222
-rm -f "$f2b_sshd_jail"
+# shellcheck source=sources/functions/nginx
+. /etc/swizzin/sources/functions/nginx
+# shellcheck source=sources/functions/vsftpd
+. /etc/swizzin/sources/functions/vsftpd
+nginx_f2b_jail_write >/dev/null 2>&1
+# in the system's /var/log
+[[ -e /var/log/vsftpd.log ]] || made=/var/log/vsftpd.log
+vsftpd_jail_write >/dev/null 2>&1
+check "one count of refused logins for all of them" "4 maxretry = $f2b_maxretry" "$(grep -h '^maxretry = [0-9]' /etc/fail2ban/jail.d/swizzin-*.conf | sort | uniq -c | xargs)"
+rm -f "$f2b_sshd_jail" "$nginx_f2b_jail" "$nginx_f2b_filter" "$vsftpd_f2b_jail" ${made:+"$made"}
 
 exit "$fails"

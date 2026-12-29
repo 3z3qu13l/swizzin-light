@@ -18,9 +18,9 @@ nginx_f2b_filter=/etc/fail2ban/filter.d/swizzin-refused.conf
 nginx_refused_log=/var/log/nginx/swizzin-refused.log
 
 # nginx_f2b_jail_write: has fail2ban ban for 1 hour an address that gives a wrong site password (nginx's basic auth)
-# 5 times in 10 minutes, from nginx's ports (80, 443, 8444 and the 10001-32001 range swizdash takes one from without 8444)
-# but never SSH's, and never the server's own addresses. A second jail does so for the refused logins of the apps that check
-# them themselves ($nginx_refused_log, nginx_login_zone), after 20: a page left open with an old password sends several at once. f2b_jails_write adds their IPv6 ones
+# too often ($f2b_maxretry), from nginx's ports (80, 443, 8444 and the 10001-32001 range swizdash takes one from without 8444)
+# but never SSH's, and never the server's own addresses. A second jail does so for the refused logins of Jellyfin and of
+# FileBrowser Quantum's shares ($nginx_refused_log, nginx_login_zone). f2b_jails_write adds their IPv6 ones
 function nginx_f2b_jail_write() {
     local conf ports='' first=10001 port
     # nginx writes this log once a login is refused, and a jail whose log is missing keeps fail2ban from starting
@@ -41,7 +41,7 @@ enabled = true
 backend = auto
 logpath = /var/log/nginx/error.log
 port = http,https,8444${ports}
-maxretry = 5
+maxretry = ${f2b_maxretry}
 findtime = 10m
 bantime = 1h
 ignoreself = true
@@ -52,7 +52,7 @@ backend = auto
 filter = swizzin-refused
 logpath = ${nginx_refused_log}
 port = http,https,8444${ports}
-maxretry = 20
+maxretry = ${f2b_maxretry}
 findtime = 10m
 bantime = 1h
 ignoreself = true

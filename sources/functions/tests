@@ -137,7 +137,7 @@ _listens() {
 
 # check_login_asked <name> <url> [<code> [<curl option>...]]: fails unless the app answers <code> (401 by default) at this
 # local URL to a request without its login, made as nobody, an account with no rights: as it would to another local account.
-# Give it only a URL where such a request is not counted as a refused login (qBittorrent bans after 5). Asked again while the
+# Give it only a URL where such a request is not counted as a refused login (qBittorrent bans after a few). Asked again while the
 # app does not answer yet (_nobody_get)
 check_login_asked() {
     local code want=${3:-401}
@@ -203,7 +203,7 @@ login_body() {
 # check_own_login <name> <login> <target> <user>: fails unless `<login> <target> <user>` (0: the app took the user's
 # swizzin login, 1: refused it, else no clear answer) takes it. Tried again every 2 seconds while the app does not answer
 # yet and its service started less than a minute ago (check_service), never once it refused: qBittorrent bans
-# 127.0.0.1, nginx's address too, after 5 refused logins
+# 127.0.0.1, nginx's address too, after a few refused logins
 check_own_login() {
     local rc
     while :; do
