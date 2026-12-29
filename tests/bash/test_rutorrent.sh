@@ -1,6 +1,6 @@
 #!/bin/bash
 # sources/functions/rutorrent: the master's folders are theirs only, and so is the profile box remove kept for them
-# shellcheck disable=SC2329 # the commands it stands in for are called by the functions tested
+# shellcheck disable=SC2016,SC2329 # PHP, as text; the commands it stands in for are called by the functions tested
 
 # shellcheck source=tests/bash/lib.sh
 . /etc/swizzin/tests/bash/lib.sh
@@ -22,6 +22,41 @@ check "not written twice" "" "$(
     rutorrent_user_config
     diff <(echo "$before") <(stat -c %y "$r"/conf/users/*/*)
 )"
+# swizzin's settings, in a file of their own
+mkdir -p "$r/conf"
+conf=$r/conf/config.php
+echo '<?php $theirs = "own"; require("config.local.php");' >/srv/own.php
+rutorrent_git() { cat /srv/own.php; }
+rutorrent_php_restart() { echo restarted >>/srv/restarts; }
+# settings: what ruTorrent reads
+settings() { (cd "$r/conf" && php -r 'require "config.php"; echo $theirs ?? "", " ", $enableCSRFCheck ?? "no check", " ", decoct($profileMask ?? 0), " ", $log_file ?? "";'); }
+former='<?php $theirs = "former";'
+# shellcheck disable=SC2034 # read by the function
+rutorrent_former_config=$(tr -d '[:space:]' <<<"$former" | sha256sum | cut -d ' ' -f 1)
+printf '\n%s\n\n' "${former/ /$'\t'}" >"$conf"
+check_rc "swizzin's settings are written" 0 rutorrent_config
+check "over ruTorrent's own, back in place of the former copy" "own 1 770 /var/log/rutorrent/errors-root.log" "$(settings | tail -n 1)"
+check "its PHP reads them" restarted "$(cat /srv/restarts)"
+rutorrent_config
+check "once" restarted "$(cat /srv/restarts)"
+: >"$conf"
+rutorrent_config
+check "one a full disk left empty is made again" "own 1" "$(settings | cut -d ' ' -f 1,2)"
+mv "$conf" /srv/moved.php
+rutorrent_config
+check "and one that is missing, as it was" "" "$(diff "$conf" /srv/own.php)"
+echo '<?php $theirs = "changed"; $enableCSRFCheck = true;' >"$conf"
+rutorrent_config
+check "a file the admin changed stays" "changed 1 0 " "$(settings)"
+echo "$former" >"$conf"
+echo '<?php $theirs = "own";' >/srv/own.php
+rutorrent_config
+check "and the former copy, with a ruTorrent that would not read them" "former no check 0 " "$(settings)"
+: >"$conf"
+check_rc "which cannot make a missing one" 1 rutorrent_config
+# shellcheck source=sources/functions/rutorrent
+. /etc/swizzin/sources/functions/rutorrent
+
 # who could enter the profile when its folders were made, and what was given to the master last
 made=$(mktemp)
 bin=$(mktemp -d)
@@ -115,7 +150,7 @@ check "with its files" kept "$(cat /srv/kept/master1/settings/file)"
 owner() { stat -c %U "$1" 2>/dev/null || echo none; }
 # rutorrent_install, without its downloads
 install_again() (
-    for f in apt_install rutorrent_plugin_confs rutorrent_plugin_install rutorrent_club_quickbox git; do
+    for f in apt_install rutorrent_plugin_confs rutorrent_plugin_install rutorrent_club_quickbox rutorrent_config git; do
         eval "$f() { :; }"
     done
     rutorrent_geoip_wanted() { false; }
