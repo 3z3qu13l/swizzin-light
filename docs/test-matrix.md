@@ -37,6 +37,8 @@ An empty cell: the command does nothing special there. A `—` cell: the command
 - `box ftp-guest add --expiresInDays 1 --uploadAllowed`: the guest adds a file and a folder in `guest-uploads`; replacing, resuming, renaming or deleting one, and a transfer without TLS, are refused; the user reads and deletes what was sent. Once the date is past (`chage -E 0 ftpguest`), the login is refused, `box test vsftpd` passes, and `add` without `--expiresInDays` refuses to open it again. `remove` leaves the files, the user's.
 - `box fix-downloads <user>` after an `mv` into `~/torrents/rtorrent`, ruTorrent installed: the file opens at `/rtorrent.downloads/`.
 - A Ctrl-C during `box upgrade filebrowserquantum`, then another `box`: it waits, and names what still runs.
+- A lost SSH session during `box chpasswd <user>`, while qBittorrent is stopped: it starts again.
+- `box remove vsftpd qbittorrent` while apt cannot work: both still run, and the FTP guest is there.
 - `box update` with an app's unit changed by hand: written again, the app restarted.
 - `box uninstall`: nothing left but the user, their home and what the command lists.
 

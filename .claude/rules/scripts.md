@@ -27,6 +27,8 @@ swizzin-light runs as root on a server where a hacked app, a planted file or a c
 ## Installs and upgrades
 
 - An upgrade goes through `release_swap`, or says why not on a `# no-rollback:` line. A failed upgrade never leaves the service stopped.
+- A script that stops a service to start it again ignores a Ctrl-C and a lost SSH session in between (`while_stopped`, `release_swap`, or `trap '' INT HUP TERM` in a subshell).
+- A removal has apt remove the package first, then takes the rest away: when apt refuses, the app stays as it was.
 - A drop-in that passes options to a package's service over its config first checks which of the admin's settings they replace, and refuses. When the service does not start with it, the drop-in goes and the service is started again.
 - A step moved from a sourced function to a `bash <script>` call needs `|| exit 1`: its `exit` no longer ends the caller.
 - An install can run again after a failure at any step. State that says "done" (swizdb keys, locks) is written only once the step succeeded.
