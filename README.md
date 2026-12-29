@@ -54,7 +54,7 @@ It asks for a user name, a password and the apps. rTorrent and qBittorrent are b
 <summary><b>Good to know before you start</b></summary>
 
 - Not `su` alone: it keeps your user's `PATH`, and setup would not find `cracklib-check`.
-- The user it creates is swizzin's only one. They have sudo, and their password opens SSH, the site and the apps, except Jellyfin.
+- The user it creates is swizzin's only one. They have sudo, and their password opens SSH, the site and the apps, except Jellyfin and FileBrowser Quantum.
 - After a failure, run it again: it keeps the user it already created. It exits with an error when an app is not installed, or when the `--post-command` fails.
 - A server that runs swizzin cannot be converted: install swizzin-light on a new system.
 
@@ -83,7 +83,7 @@ BOX_PASSWORD=<password> bash /etc/swizzin/setup.sh --unattend rtorrent rutorrent
 | `box status` | The whole server on one screen, and what is wrong, a certificate about to end included |
 | `box upgrade --all` | Updates swizzin-light, then the apps, but rTorrent, qBittorrent and nginx, which are upgraded by name, and Jellyfin, which `apt upgrade` does |
 | `box logs qbittorrent -f` | Follows an app's log |
-| `box chpasswd <user>` | Changes your password everywhere but in Jellyfin |
+| `box chpasswd <user>` | Changes your password, but in Jellyfin and FileBrowser Quantum, which have their own |
 | `box ftp-guest add --expiresInDays 7` | Opens your downloads, read-only, to someone for a week |
 
 `box help` prints them all, and the wiki [explains them](https://github.com/3z3qu13l/swizzin-light/wiki/The-box-commands).
@@ -93,7 +93,7 @@ BOX_PASSWORD=<password> bash /etc/swizzin/setup.sh --unattend rtorrent rutorrent
 - **Guessed passwords are banned**: fail2ban watches SSH, the site, FTP, FileBrowser Quantum, its shared links and Jellyfin.
 - **The web apps answer only through nginx**, over HTTPS. Their own ports are closed to the Internet, and to the server's other users.
 - **Your keys stay yours**: the apps that run under your account cannot read `~/.ssh` and `~/.gnupg`.
-- **Others never get your password**, which opens SSH: Jellyfin has its own, in `/root/.jellyfin.info`, and an FTP guest too, in `/root/.ftpguest.info`.
+- **Others never get your password**, which opens SSH: the apps whose login is open to the Internet have their own, Jellyfin in `/root/.jellyfin.info`, FileBrowser Quantum in `/root/.filebrowserquantum.info`. So has an FTP guest, in `/root/.ftpguest.info`.
 - **An upgrade by `box` that fails is undone**: when the new version of an app does not answer, the former one is put back. For rTorrent and qBittorrent, whose own settings may be the cause, `box` gives you the command that does it, when it still has a former version.
 
 One thing is left to you: swizzin-light does not apply Debian's security fixes. `apt-get install -y unattended-upgrades`, then `dpkg-reconfigure -plow unattended-upgrades`, does it every day ([what it covers](https://github.com/3z3qu13l/swizzin-light/wiki/Updating-and-uninstalling#security-updates-of-the-system)). It does not cover Jellyfin and Node.js, which have their own apt repositories: run `apt update && apt upgrade` for them, and for the rest of the system.

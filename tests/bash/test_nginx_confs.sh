@@ -40,21 +40,23 @@ check "an app's conf from stdin" "from stdin" "$(cat "$apps/one.conf")"
 check_rc "an empty one is refused" 1 nginx_app_conf "$apps/one.conf" App </dev/null
 check "and changes nothing" "from stdin" "$(cat "$apps/one.conf")"
 
-# box update: the login of FileBrowser Quantum limited and its WebDAV closed, in a former conf with a line of the admin's
+# box update: the login of FileBrowser Quantum limited, its WebDAV closed and the site's password kept from it, in a former conf
+# with a line of the admin's
 fbq=/etc/nginx/apps/filebrowserquantum.conf
 fbq_login() {
     (
         nginx() { :; }
-        systemctl() { :; }
+        # stopped: its password is not tried (test_filebrowserquantum.sh)
+        systemctl() { [[ $* != *is-active* ]]; }
         export -f nginx systemctl
         bash /etc/swizzin/scripts/update/filebrowserquantum.sh >/dev/null 2>&1
     )
-    grep -oE 'deny all|api/auth/.* |dav/|return 404' "$fbq" | paste -sd ' '
+    grep -oE 'deny all|api/auth/.* |dav/|return 404|swizzin_authorization' "$fbq" | paste -sd ' '
 }
 touch /install/.filebrowserquantum.lock
-printf '%s\n' 'location /filebrowserquantum/ {' '    deny all;' '    location ~* ^/filebrowserquantum/api/auth/otp/generate {' '    }' '}' >"$fbq"
+printf '%s\n' 'location /filebrowserquantum/ {' '    include /etc/nginx/snippets/proxy-app.conf;' '    deny all;' '    location ~* ^/filebrowserquantum/api/auth/otp/generate {' '    }' '}' >"$fbq"
 check "box update limits the login of FileBrowser Quantum, closes its WebDAV, and keeps what the admin added" \
-    "dav/ return 404 deny all api/auth/(login|otp/|password/) " "$(fbq_login)"
+    "dav/ return 404 swizzin_authorization deny all api/auth/(login|otp/|password/) " "$(fbq_login)"
 sum=$(sha256sum "$fbq")
 fbq_login >/dev/null
 check "once" "$sum" "$(sha256sum "$fbq")"

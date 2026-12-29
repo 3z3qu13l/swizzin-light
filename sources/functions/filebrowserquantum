@@ -1,11 +1,13 @@
 #!/bin/bash
-# FileBrowser Quantum helpers: its settings file, release download, the password of the master's account
+# FileBrowser Quantum helpers: its settings file, release download, the password of its own
 
 #shellcheck source=sources/functions/utils
 . /etc/swizzin/sources/functions/utils
 
 fbq_dir=/opt/filebrowserquantum
 fbq_bin=$fbq_dir/filebrowser
+# its admin's user:password, root's only
+fbq_info=/root/.filebrowserquantum.info
 
 function _fbq_config() {
     echo "/home/$(_get_master_username)/.config/filebrowserquantum/config.yaml"
@@ -60,33 +62,86 @@ function filebrowserquantum_download_latest() {
         "$(_get_master_username)" "$(dirname "$(_fbq_config)")" filebrowser.sqlite filebrowser.sqlite-wal filebrowser.sqlite-shm
 }
 
-# Sets the password of the master's FileBrowser Quantum account, an admin, creating it when missing.
-# The server holds its database: stop it first.
+# fbq_set_password <user>: gives the user's FileBrowser Quantum account, an admin, created when missing, the password of its own
+# ($fbq_info). It also turns its second factor off. The server holds its database: stop it first
 function fbq_set_password() {
-    local user=$1 pass=$2
-    # empty: a missing or damaged .info, the account would take any password
-    if [[ -z $pass ]]; then
-        echo "FileBrowser Quantum: no password found for $user, refused" >> "$log"
-        return 1
-    fi
-    # the CLI trims what it reads: that account would never log in
-    # shellcheck disable=SC2055 # two different tests, a leading and a trailing space: || is meant
-    if [[ $pass != "${pass#[[:space:]]}" || $pass != "${pass%[[:space:]]}" ]]; then
-        echo "FileBrowser Quantum refuses a password that starts or ends with a space" >> "$log"
-        return 1
-    fi
+    local pass
+    pass=$(_own_password "$fbq_info" "$1") && [[ -n $pass ]] || return 1
     # the CLI creates the database on its first run, with an admin: given a password, it does not show one it makes. Never the
     # real one, which goes on stdin: the user's other apps can read the environment of their processes
-    printf '%s' "$pass" | FILEBROWSER_ADMIN_PASSWORD=$(openssl rand -hex 16) runuser -u "$user" -- "$fbq_bin" -c "$(_fbq_config)" user set "$user" -a --password >> "$log" 2>&1
+    printf '%s' "$pass" | FILEBROWSER_ADMIN_PASSWORD=$(openssl rand -hex 16) runuser -u "$1" -- "$fbq_bin" -c "$(_fbq_config)" user set "$1" -a --password >> "$log" 2>&1
 }
 
-# filebrowserquantum_chpasswd <user> <password>: box chpasswd: the server holds its database. Fails, with a warning, when it
-# keeps the old password
-function filebrowserquantum_chpasswd() {
-    while_stopped filebrowserquantum fbq_set_password "$1" "$2" && return 0
-    echo_warn "FileBrowser Quantum refused the password (see $log)"
-    return 1
+# fbq_login <user>: tries the password on stdin on the user's account: 0 when it opens it, 3 when it is right but the app asks for
+# more (a second factor), 1 when it is refused, 2 when the app gives no clear answer
+function fbq_login() {
+    local url code
+    url=$(fbq_url) || return 2
+    # 127.0.0.2: the app counts the refused ones by address, and the visitors of a tunnel on this server have 127.0.0.1
+    code=$(jq -Rrs '"header = \"X-Password: \(. | @uri)\""' |
+        curl -s --connect-timeout 10 --max-time 30 -K - -X POST -H 'X-Forwarded-For: 127.0.0.2' -o /dev/null -w '%{http_code}' "${url}api/auth/login?username=$1")
+    case $code in
+        200) return 0 ;;
+        # it says so only once the password is right
+        403) return 3 ;;
+        401) return 1 ;;
+        *) ;;
+    esac
+    echo_log_only "FileBrowser Quantum answered ${code} to a login"
+    return 2
 }
+
+# fbq_opens_with_master: whether the master's password opens it, as fbq_login says. Its own is tried first: when that one does,
+# no refused login is counted
+function fbq_opens_with_master() {
+    local user pass
+    user=$(_get_master_username)
+    pass=$(_get_user_password "$user") || return 2
+    if [[ -s $fbq_info ]]; then
+        _own_password "$fbq_info" "$user" | tr -d '\n' | fbq_login "$user"
+        case $? in
+            0 | 3) return 1 ;;
+            2) return 2 ;;
+            *) ;;
+        esac
+    fi
+    printf '%s' "$pass" | fbq_login "$user"
+}
+
+# fbq_leave_master: for box update: gives FileBrowser Quantum a password of its own when it still opens with the master's, and
+# says so. Only says how when it has a second factor, which that would turn off. Fails, with a warning, when it cannot, or cannot
+# tell. In a subshell: it ignores the Ctrl-C, which would leave the app stopped
+function fbq_leave_master() (
+    if ! systemctl -q is-active filebrowserquantum; then
+        [[ -s $fbq_info ]] ||
+            echo_warn "FileBrowser Quantum is stopped, and may open with your password, which also opens SSH and sudo: start it, then run box update"
+        return 0
+    fi
+    # right after a boot, its port opens later
+    _fbq_answers
+    fbq_opens_with_master
+    case $? in
+        0) ;;
+        1) return 0 ;;
+        3)
+            echo_warn "FileBrowser Quantum opens with your password, which also opens SSH and sudo: give it another one in its settings. swizzin leaves it, as its second factor would be turned off"
+            return 0
+            ;;
+        *)
+            echo_warn "FileBrowser Quantum gave no clear answer to a login (see $log): it may still open with your password, which also opens SSH and sudo. Run box update again in 15 minutes"
+            return 1
+            ;;
+    esac
+    trap '' INT HUP TERM
+    if ! while_stopped filebrowserquantum fbq_set_password "$(_get_master_username)"; then
+        echo_warn "Could not give FileBrowser Quantum a password of its own (see $log): it still opens with yours, which also opens SSH and sudo. The next box update tries again"
+        return 1
+    fi
+    echo_warn "FileBrowser Quantum no longer opens with your password, which also opens SSH and sudo. It has its own now: read it in ${fbq_info}. Your files, shares and settings are the same"
+    _fbq_answers && return 0
+    echo_warn "FileBrowser Quantum did not start again (journalctl -u filebrowserquantum)"
+    return 1
+)
 
 # filebrowserquantum_unit: prints its unit. Needs sources/functions/units
 function filebrowserquantum_unit() {
