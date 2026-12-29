@@ -14,7 +14,7 @@ sudo bash tests/bash/run.sh                    # on a test server or any Debian:
 
 - pre-commit runs shfmt, shellcheck (every level, following the sourced files), ruff, mypy, the shebang check, `check_units.py` (a unit hides the user's SSH and GPG keys and has a sandbox, or says why not) and `check_apps.py` (an app has the protections of the others, or says why not). It reads the files git tracks: add a new one first.
 - Fix the code rather than silence shellcheck. A `# shellcheck disable=SCxxxx` goes on the command, with the reason, for a false positive only.
-- `tests/bash` runs the bash functions that carry the security as root, in a mount namespace of its own, on throwaway copies of `/etc` and `/home`. Add a case there with a change to one of them.
+- `tests/bash` runs the bash functions that carry the security as root, in a mount and a network namespace of its own, on throwaway copies of `/etc` and `/home`. Add a case there with a change to one of them. `test_real_tools.sh` gives the nginx confs, the firewall rules and the units of all the apps to the real nginx, nft and systemd: a new app goes in it. It needs `apt install nginx libnginx-mod-http-fancyindex nftables`.
 - `tests/python/test_sourced.py` fails when a script calls a helper without reading its file: bash only says so on the server, and goes on.
 - The hooks are pinned by commit: `pre-commit autoupdate --freeze` moves them, then `pre-commit==` in `.github/workflows/lint.yml`. The runner image is fixed too.
 
@@ -25,7 +25,7 @@ sudo bash tests/bash/run.sh                    # on a test server or any Debian:
 | Script | What it does |
 |---|---|
 | `scripts/install/<app>.sh` | Installs, checks that the app answers (`app_must_start`), then touches `/install/.<app>.lock` once it does (Let's Encrypt has no lock: its install runs again for each name). Runs again after a failure at any step, and over kept data |
-| `scripts/nginx/<app>.sh` | Writes `/etc/nginx/apps/<app>.conf` with `nginx_app_conf`. `box upgrade nginx` runs it again |
+| `scripts/nginx/<app>.sh` | Writes `/etc/nginx/apps/<app>.conf` with `nginx_app_conf`. `box upgrade nginx` runs it again, and `box update` runs it to compare only (`nginx_confs_stale`): it changes nothing but through `nginx_app_conf` and `nginx_rewrite_stopped` |
 | `scripts/upgrade/<app>.sh` | Puts the former version back when the new one does not answer (`release_swap`), or says why not on a `# no-rollback:` line. rTorrent and qBittorrent give the command that does it (`build_restart`) |
 | `scripts/remove/<app>.sh` | Asks before deleting data (`ask_purge`), undoes all the install did, deletes the lock last. Exits 10 when the admin answers no |
 | `scripts/tests/<app>.sh` | `box test`: the unit, the port, the page, and that a request without the login is refused |
@@ -43,7 +43,7 @@ The rules every script follows (privileges, races, upgrades, protections) are in
 - `ask`: `ask`, `ask_purge`, and `checklist` for a menu with several choices.
 - `files`: `write_if_changed` for a config swizzin writes whole, out of the home.
 - `users`: `_as_user`, `_rewrite_file`, `_write_user_file`, `_keep_user_conf`, `_set_aside` for anything root reads or writes in the home.
-- `utils`: `wait_http`, `unit_sandbox`, `unit_hide_keys`, `while_stopped`, `restart_checked`, `remove_unit`, `apt_remove_stopped`, `remove_app`, `build_prepare`, `root_own_tree`. `units`: `app_unit`; `unit_text` and `unit_write` for a unit that runs as the user, printed by the app's `<app>_unit`, which `box update` compares with the installed one (`unit_update`).
+- `utils`: `wait_http`, `unit_sandbox`, `unit_hide_keys`, `while_stopped`, `restart_checked`, `remove_unit`, `apt_remove_stopped`, `remove_app`, `build_prepare` (after `check_swap_on`, for the memory), `root_own_tree`. `units`: `app_unit`; `unit_text` and `unit_write` for a unit that runs as the user, printed by the app's `<app>_unit`, which `box update` compares with the installed one (`unit_update`).
 - `releases`: `release_fetch` for every download, which checks it (a sha256, or `digest` for the one GitHub gives); `release_swap`.
 - `nginx`: `nginx_app_conf`, `nginx_edit_confs`, `nginx_login_limit`; `include snippets/proxy-app.conf` in a location that proxies to an app.
 - `firststart`: `firststart_offline` keeps an app that starts without a login off the network until it has one.

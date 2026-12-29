@@ -14,6 +14,9 @@ nginx_restart_dropin=/etc/systemd/system/nginx.service.d/10-swizzin-restart.conf
 # an admin's swizzin-nginx.local (or jail.local) next to it overrides it
 nginx_f2b_jail=/etc/fail2ban/jail.d/swizzin-nginx.conf
 nginx_login_zone_conf=/etc/nginx/conf.d/swizzin.login-limit.conf
+# what nginx_base_conf and cat_config write, and box update does not
+# shellcheck disable=SC2034 # read by the scripts that source this file
+nginx_base_confs=(/etc/nginx/sites-enabled/default /etc/nginx/snippets/{ssl-params,fancyindex}.conf)
 nginx_f2b_filter=/etc/fail2ban/filter.d/swizzin-refused.conf
 nginx_refused_log=/var/log/nginx/swizzin-refused.log
 
@@ -174,9 +177,13 @@ function nginx_http2_directive() {
 
 # nginx_own_port <app> <port of its site file>: prints the HTTPS port of an app nginx serves on a port of its own: the one
 # of its site file, else the one it had before box remove deleted that file but kept the data (swizdb <app>/nginx-port)
-# while it is free (port_again), else a random free one. Records it in swizdb
+# while it is free (port_again), else a random free one. Records it in swizdb. For nginx_confs_stale, only prints the one given
 function nginx_own_port() {
     local app=$1 p=$2 saved
+    if [[ -n $SWIZZIN_NGINX_CHECK ]]; then
+        echo "$p"
+        return 0
+    fi
     if [[ -z $p ]] && saved=$(swizdb get "$app/nginx-port" 2> /dev/null); then
         p=$(port_again "$saved" 10001 32001)
     fi
@@ -218,9 +225,9 @@ client_max_body_size 0;'
 }
 
 # nginx_base_conf: writes the configs every app relies on: the default site (snakeoil certificate, server_name _), the SSL
-# and proxy snippets, and the login request limit (nginx_login_zone)
+# and proxy snippets, and the login request limit (nginx_login_zone). Once nginx takes them: nginx_confs_note $nginx_base_confs
 function nginx_base_conf() {
-    cat > /etc/nginx/sites-enabled/default << NGC
+    _nginx_base_write /etc/nginx/sites-enabled/default "the main site" << NGC
 server {
   listen 80 default_server;
   listen [::]:80 default_server;
@@ -255,7 +262,7 @@ NGC
 
     mkdir -p /etc/nginx/snippets /etc/nginx/apps
 
-    cat > /etc/nginx/snippets/ssl-params.conf << SSC
+    _nginx_base_write /etc/nginx/snippets/ssl-params.conf "the TLS settings" << SSC
 ssl_protocols TLSv1.2 TLSv1.3;
 ssl_prefer_server_ciphers on;
 ssl_ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
@@ -308,9 +315,9 @@ function nginx_filter_changes() {
     [[ $(printf '%s\n' "$old" | "$@") != "$old" ]]
 }
 
-# nginx_conf_port <server block file>: prints the first port the file listens on, nothing without that file
+# nginx_conf_port <server block file>: prints the first port the file listens on, on whatever address, nothing without that file
 function nginx_conf_port() {
-    grep -oP 'listen \K[0-9]+' "$1" 2> /dev/null | head -1
+    grep -oP '^\s*listen\s+(\S*:)?\K[0-9]+(?=[\s;])' "$1" 2> /dev/null | head -1
 }
 
 # nginx_bare_redirect <path>: prints an exact location that sends /<path> to /<path>/, which nginx answers before any
@@ -401,9 +408,81 @@ function _nginx_confs_put() {
 }
 
 # nginx_app_conf <file> <app name>: writes stdin to <file>, an app's conf in /etc/nginx/apps or its own site in
-# sites-enabled, in place, checked by nginx -t: put back or kept as nginx_edit_confs says
+# sites-enabled, in place, checked by nginx -t: put back or kept as nginx_edit_confs says. Only compares it for nginx_confs_stale
 function nginx_app_conf() {
-    nginx_edit_confs "the new $2 config" "$1" -- _nginx_app_conf_write "$1"
+    if [[ -n $SWIZZIN_NGINX_CHECK ]]; then
+        _nginx_conf_check "$1" "$2"
+        return 0
+    fi
+    nginx_edit_confs "the new $2 config" "$1" -- _nginx_app_conf_write "$1" && nginx_confs_note "$1"
+}
+
+# _nginx_base_write <file> <name>: writes stdin to the file. Only compares it for nginx_confs_stale
+function _nginx_base_write() {
+    if [[ -n $SWIZZIN_NGINX_CHECK ]]; then _nginx_conf_check "$1" "$2"; else cat > "$1"; fi
+}
+
+# _nginx_conf_mark: prints a checksum of the conf on stdin, without its comments, its listen lines, which box update writes in the
+# order of its own, and what box install letsencrypt changes in it: the host name, the certificate with its HSTS line, the folder
+# of Let's Encrypt's checks
+function _nginx_conf_mark() {
+    awk '
+        /acme-challenge/ { acme = 1 }
+        acme { if (/^[ \t]*}/) acme = 0; next }
+        /^[ \t]*(#|$)/ || /^[ \t]*(listen|http2|server_name|ssl_certificate|ssl_certificate_key|add_header Strict-Transport-Security)[ \t]/ { next }
+        { print }
+    ' | sha256sum | cut -d ' ' -f 1
+}
+
+# nginx_confs_note <file>...: keeps the checksum of confs swizzin just wrote (swizdb nginx-conf/<name>): nginx_confs_stale tells
+# by it what swizzin changed since from what the admin did
+function nginx_confs_note() {
+    local f
+    for f in "$@"; do swizdb set "nginx-conf/${f##*/}" "$(_nginx_conf_mark < "$f")"; done
+    # without it, the conf is only named once more
+    return 0
+}
+
+# _nginx_conf_check <file> <name>: for nginx_confs_stale: adds the name to the list $SWIZZIN_NGINX_CHECK when the file is neither
+# the conf on stdin nor that conf changed, or deleted, by the admin since
+function _nginx_conf_check() {
+    local new
+    new=$(_nginx_conf_mark)
+    if [[ -f $1 && $(_nginx_conf_mark < "$1") == "$new" ]]; then
+        nginx_confs_note "$1"
+    elif [[ $(swizdb get "nginx-conf/${1##*/}" 2> /dev/null) != "$new" ]]; then
+        echo "$2" >> "$SWIZZIN_NGINX_CHECK"
+    fi
+}
+
+# nginx_confs_stale: prints the name of each conf box update does not write again that this version of swizzin, or the port the app
+# has now, writes otherwise. Not one that only the admin changed, but on a server swizzin has no checksum of it yet. Runs the
+# scripts of scripts/nginx to compare, not to write. ruTorrent's own conf is box update's (rutorrent_nginx_update)
+function nginx_confs_stale() {
+    local list
+    list=$(mktemp) || return 1
+    SWIZZIN_NGINX_CHECK=$list _nginx_confs_compare
+    cat "$list"
+    rm -f "$list"
+}
+
+# _nginx_confs_compare: for nginx_confs_stale: has what writes each of these confs compare it (_nginx_conf_check)
+function _nginx_confs_compare() {
+    local script app
+    #shellcheck source=sources/functions/fancyindex
+    . /etc/swizzin/sources/functions/fancyindex
+    nginx_base_conf
+    cat_config
+    for script in /etc/swizzin/scripts/nginx/*.sh; do
+        app=$(basename "$script" .sh)
+        [[ -f /install/.$app.lock ]] || continue
+        if [[ $app == rutorrent ]]; then
+            _download_listing_conf rindex rtorrent.downloads torrents/rtorrent
+        else
+            # it fails without writing, on a port that is not valid: box upgrade nginx says why
+            bash "$script" >> "$log" 2>&1 || echo "$app" >> "$SWIZZIN_NGINX_CHECK"
+        fi
+    done
 }
 
 # _nginx_app_conf_write <file>: writes stdin to the file once all of it is read, as what prints it may read that file
@@ -414,11 +493,12 @@ function _nginx_app_conf_write() {
 
 # nginx_rewrite_stopped <unit> <owner> <file> <warning> <filter...>: when the filter would change the file, the app's
 # config (nginx_filter_changes), rewrites it as the owner (_rewrite_file) while the unit is stopped
-# (while_stopped). Fails, with <warning>, when the rewrite does
+# (while_stopped). Fails, with <warning>, when the rewrite does; for nginx_confs_stale, when there is something to rewrite
 function nginx_rewrite_stopped() {
     local unit=$1 owner=$2 file=$3 warning=$4
     shift 4
     nginx_filter_changes "$owner" "$file" "$@" || return 0
+    [[ -z $SWIZZIN_NGINX_CHECK ]] || return 1
     while_stopped "$unit" _rewrite_file "$owner" "$file" "$@" && return 0
     echo_warn "${warning} (see $log)"
     return 1

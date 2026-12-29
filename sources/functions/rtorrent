@@ -74,6 +74,7 @@ function depends_rtorrent() {
 # install_rtorrent. Exits on failure
 function build_rtorrent() {
     local staged
+    check_swap_on
     build_prepare rTorrent 1024
     rtorrent_cxxflags="-w -pipe -O2"
     if (($(nproc) >= 8)); then rtorrent_cxxflags="-w -pipe -O3"; fi
@@ -88,6 +89,7 @@ function build_rtorrent() {
     sed -i "s|^prefix=.*|prefix=${staged}|" "$staged/lib/pkgconfig/libtorrent.pc"
     PKG_CONFIG_PATH=$staged/lib/pkgconfig CPPFLAGS=-I$staged/include LD_LIBRARY_PATH=$staged/lib \
         _rakshasa_build rtorrent rtorrent "$rtorrent_sha256" --with-xmlrpc-tinyxml2
+    check_swap_off
 }
 
 # rtorrent_current: true when rTorrent $rtorrent_version and its library are installed and run, with nothing to build:

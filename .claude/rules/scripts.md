@@ -21,6 +21,7 @@ swizzin-light runs as root on a server where a hacked app, a planted file or a c
 
 - `/etc/htpasswd`, sudoers and the nginx confs change only under box's lock.
 - Never delete a config nginx serves and then write it again: rewrite it in place, and reload nginx once at the end of a batch (`SWIZZIN_NGINX_BATCH`).
+- `box update` never writes a conf the admin may have changed: it names it (`nginx_confs_stale`), or changes one line of it (`nginx_edit_confs`).
 - The default site serves `/srv` as plain files: an app that keeps data there closes its folder when its own conf goes.
 - A package whose install starts its service on its defaults has its units masked during apt (`apt_install_masked`), or goes through `firststart_offline`.
 

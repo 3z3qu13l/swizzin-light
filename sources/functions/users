@@ -467,10 +467,11 @@ function _download_listings() {
 export -f _download_listings
 
 # _download_listing_conf <name> <location> <folder>: writes /etc/nginx/apps/<name>.conf, the listing at /<location> of
-# the user's ~/<folder>, when it is missing or when box upgrade nginx writes every conf. Succeeds only when it wrote it.
+# the user's ~/<folder>, when it is missing or when box upgrade nginx writes every conf. Succeeds only when it wrote it. Compares it
+# for nginx_confs_stale.
 # Needs sources/functions/nginx
 function _download_listing_conf() {
-    [[ ! -f /etc/nginx/apps/$1.conf || -n $SWIZZIN_NGINX_BATCH ]] || return 1
+    [[ ! -f /etc/nginx/apps/$1.conf || -n $SWIZZIN_NGINX_BATCH || -n $SWIZZIN_NGINX_CHECK ]] || return 1
     {
         nginx_bare_redirect "$2"
         cat << DIN

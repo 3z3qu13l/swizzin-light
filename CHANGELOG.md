@@ -26,6 +26,7 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 - Passwords cannot start or end with a space: FileBrowser Quantum refused them, and kept the old one.
 - `box install letsencrypt` stops on a value of `LE_DEFAULTCONF`, `LE_BOOL_CF` or `LE_CF_ZONEEXISTS` other than yes and no, which it read as no.
 - ruTorrent keeps its own `conf/config.php`, and swizzin's settings are in `conf/config.local.php`: nine settings of the recent versions were missing. Yours go in `conf/users/<user>/config.php`, but `$enabledOrigins` and `$profilePath`, which ruTorrent uses sooner, in `conf/config.php`. A `config.php` you edited stays, until a release of ruTorrent changes it.
+- `box update` names the nginx configs that swizzin writes otherwise since they were written, a protection added to one included, and those of an app moved to another port: it does not write them again, `box upgrade nginx` does, and nothing said so. It does not name one that only you changed or deleted, once `box upgrade nginx` has written it. It no longer writes over the settings of the download listings (`snippets/fancyindex.conf`) when their theme has a new version.
 - `box status` names a Let's Encrypt certificate that ends in less than 14 days, and `box test` checks them all: nothing said that a renewal failed before the browsers refused the site.
 - `box remove qbittorrent` keeps the settings as `qBittorrent.conf.bak`, as it does for rTorrent: the next install wrote over them.
 - `box test vsftpd` logs in as you over TLS, and fails when vsftpd takes the login without it.
@@ -41,6 +42,7 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 - fail2ban bans an address after 10 refused logins on FileBrowser Quantum in 10 minutes, as for its shares.
 - `box remove` leaves vsftpd, Jellyfin, qBittorrent and rTorrent as they were when apt refuses to remove them: the app stayed stopped, without its service or vsftpd's guest.
 - `box upgrade nginx` uses the configs it writes before it upgrades the package: when apt failed, nginx kept the former ones.
+- The build of qBittorrent said that its temporary swap was enabled when the system had refused it (btrfs, a container). It says so now, and goes on. It takes that swap only when the disk has room for it, for the build and for the 5 GB under which rTorrent closes the torrents it downloads: it could fill the disk, then stopped. The build of rTorrent gets it too, on a server with less than 4 GB of memory.
 - The menus of `box` and `rtx` no longer show whiptail's own help as a list of apps when there is nothing to choose.
 - An install of ruTorrent that a power cut stopped during its download starts it again: the next one took what was there for ruTorrent, and said it was installed.
 - `box upgrade rutorrent` checks that the files you changed are put back, and keeps its copy of them when one is not: it deleted it all the same. A copy left by an earlier upgrade is no longer written over.

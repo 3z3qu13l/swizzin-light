@@ -40,6 +40,7 @@ function _main_site() {
 # a lost SSH session or a Ctrl-C would leave the server without its main site
 trap '' INT HUP TERM
 nginx_edit_confs "the main site" "$site" "${snippets[@]}" "$nginx_login_zone_conf" -- _main_site || exit 1
+nginx_confs_note "${nginx_base_confs[@]}"
 trap - INT HUP TERM
 
 # each script rewrites its app's config in place, and puts the previous one back when nginx refuses the new one
