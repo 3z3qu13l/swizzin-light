@@ -58,6 +58,23 @@ touch "$systemd/app@.service"
 remove_unit app@user1
 check "the template gone" "" "$(there "$systemd/app@.service")"
 
+# apt that takes the packages away, or refuses
+refused=''
+apt_remove_installed() { echo "apt $*" >>/root/systemctl && [[ -z $refused ]]; }
+_check_dpkg_lock() { :; }
+# removal: the exit code of a script that removes an app that runs, then what it asked, in order
+removal() {
+    : >/root/systemctl
+    (
+        apt_remove_stopped app pack1 pack2
+        echo after >>/root/systemctl
+    )
+    echo "$? $(paste -sd , /root/systemctl)"
+}
+check "the app stopped, then its packages" "0 -q is-active app,stop app,apt pack1 pack2,after" "$(removal)"
+refused=1
+check "apt refuses: it runs again, and the script ends there" "1 -q is-active app,stop app,apt pack1 pack2,start app" "$(removal)"
+
 remove_units=(app-setup.timer app)
 touch "$systemd"/app{,-setup}.service "$systemd/app-setup.timer"
 APP_PURGE=no remove_app app App settings "$data" user1 >/dev/null

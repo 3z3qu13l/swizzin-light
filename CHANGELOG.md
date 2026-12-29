@@ -26,6 +26,7 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 - Passwords cannot start or end with a space: FileBrowser Quantum refused them, and kept the old one.
 - `box install letsencrypt` stops on a value of `LE_DEFAULTCONF`, `LE_BOOL_CF` or `LE_CF_ZONEEXISTS` other than yes and no, which it read as no.
 - ruTorrent keeps its own `conf/config.php`, and swizzin's settings are in `conf/config.local.php`: nine settings of the recent versions were missing. Yours go in `conf/users/<user>/config.php`, but `$enabledOrigins` and `$profilePath`, which ruTorrent uses sooner, in `conf/config.php`. `box update` changes over; a `config.php` you had edited stays, until a release of ruTorrent changes it.
+- `box remove qbittorrent` keeps the settings as `qBittorrent.conf.bak`, as it does for rTorrent: the next install wrote over them.
 - `unattended.example.env` has no password any more: `setup.sh` makes one. It says so when the one you give is weak, which `--env` and `--skip-cracklib` accept.
 
 ### Fixed
@@ -33,6 +34,7 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 - The apps that run under your account can no longer write `~/.pam_environment`, which SSH reads at each login on Debian 12. `box update` restarts them once.
 - A Ctrl-C or a lost SSH session during `box chpasswd` no longer leaves qBittorrent or FileBrowser Quantum stopped, nor Jellyfin during `box upgrade nginx`: the same command again said it was done, and left it so.
 - fail2ban bans an address after 20 refused logins on Jellyfin in 10 minutes. nginx limits the tries at FileBrowser Quantum's login too, which it limited by itself only.
+- `box remove` leaves vsftpd, Jellyfin, qBittorrent and rTorrent as they were when apt refuses to remove them: the app stayed stopped, without its service or vsftpd's guest.
 - An install of ruTorrent that a power cut stopped during its download starts it again: the next one took what was there for ruTorrent, and said it was installed.
 - `box upgrade rutorrent` checks that the files you changed are put back, and keeps its copy of them when one is not: it deleted it all the same. A copy left by an earlier upgrade is no longer written over.
 - The help links go to swizzin-light's wiki, no longer to the docs of swizzin, which describe other apps and settings.

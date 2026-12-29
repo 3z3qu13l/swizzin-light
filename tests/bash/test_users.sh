@@ -82,6 +82,13 @@ echo 'own' | _as_user user1 tee "$home/.bash_profile" >/dev/null
 _home_startup user1
 check "the user's own file stays" own "$(cat "$home/.bash_profile")"
 
+echo 'theirs' | _as_user user1 tee "$home/app.conf" >/dev/null
+_set_aside user1 "$home/app.conf" App >/dev/null
+echo 'later' | _as_user user1 tee "$home/app.conf" >/dev/null
+_set_aside user1 "$home/app.conf" App >/dev/null
+check "settings set aside, never over an earlier copy" "theirs later" "$(cat "$home/app.conf.bak") $(cat "$home"/app.conf.bak-*)"
+check "nothing to set aside: nothing said" "" "$(_set_aside user1 "$home/app.conf" App)"
+
 swizdb set app/key one
 mv() { return 1; }
 check_rc "a value that cannot be written" 1 swizdb set app/key two

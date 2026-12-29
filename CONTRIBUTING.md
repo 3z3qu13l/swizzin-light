@@ -24,7 +24,7 @@ sudo bash tests/bash/run.sh                    # on a test server or any Debian:
 
 | Script | What it does |
 |---|---|
-| `scripts/install/<app>.sh` | Installs, checks that the app answers (`app_must_start`), then touches `/install/.<app>.lock` as its last step. Runs again after a failure at any step, and over kept data |
+| `scripts/install/<app>.sh` | Installs, checks that the app answers (`app_must_start`), then touches `/install/.<app>.lock` once it does (Let's Encrypt has no lock: its install runs again for each name). Runs again after a failure at any step, and over kept data |
 | `scripts/nginx/<app>.sh` | Writes `/etc/nginx/apps/<app>.conf` with `nginx_app_conf`. `box upgrade nginx` runs it again |
 | `scripts/upgrade/<app>.sh` | Puts the former version back when the new one does not answer (`release_swap`), or says why not on a `# no-rollback:` line. rTorrent and qBittorrent give the command that does it (`build_restart`) |
 | `scripts/remove/<app>.sh` | Asks before deleting data (`ask_purge`), undoes all the install did, deletes the lock last. Exits 10 when the admin answers no |
@@ -41,9 +41,9 @@ The rules every script follows (privileges, races, upgrades, protections) are in
 
 - `apt`: `apt_install`, `apt_remove`, `apt_update`, never raw `apt-get`: they wait for apt's lock and end the script on a failure. `apt_repo_add` for a third-party repository.
 - `files`: `write_if_changed` for a config swizzin writes whole, out of the home.
-- `users`: `_as_user`, `_rewrite_file`, `_write_user_file`, `_keep_user_conf` for anything root reads or writes in the home.
-- `utils`: `wait_http`, `unit_sandbox`, `unit_hide_keys`, `while_stopped`, `restart_checked`, `remove_unit`, `remove_app`, `build_prepare`, `root_own_tree`. `units`: `app_unit`; `unit_text` and `unit_write` for a unit that runs as the user, printed by the app's `<app>_unit`, which `box update` compares with the installed one (`unit_update`).
-- `releases`: `release_fetch` for every download, which checks it (a sha256, the sums file of its release, or `digest`); `release_swap`.
+- `users`: `_as_user`, `_rewrite_file`, `_write_user_file`, `_keep_user_conf`, `_set_aside` for anything root reads or writes in the home.
+- `utils`: `wait_http`, `unit_sandbox`, `unit_hide_keys`, `while_stopped`, `restart_checked`, `remove_unit`, `apt_remove_stopped`, `remove_app`, `build_prepare`, `root_own_tree`. `units`: `app_unit`; `unit_text` and `unit_write` for a unit that runs as the user, printed by the app's `<app>_unit`, which `box update` compares with the installed one (`unit_update`).
+- `releases`: `release_fetch` for every download, which checks it (a sha256, or `digest` for the one GitHub gives); `release_swap`.
 - `nginx`: `nginx_app_conf`, `nginx_edit_confs`, `nginx_login_limit`; `include snippets/proxy-app.conf` in a location that proxies to an app.
 - `firststart`: `firststart_offline` keeps an app that starts without a login off the network until it has one.
 - `localguard`: `local_guard_update`, called by `box` after an install or a removal, and by `nginx_app_setup`, which an install runs before the first start of its app.

@@ -271,6 +271,20 @@ function remove_unit() {
     systemctl daemon-reload
 }
 
+# apt_remove_stopped <unit> <package or pattern>...: stops the unit, then removes these packages (apt_remove_installed). When apt
+# refuses, starts it again if it ran, and ends the script: the app stays as it was
+function apt_remove_stopped() {
+    local unit=$1 running
+    shift
+    # up to 10 minutes, with the app still running
+    _check_dpkg_lock
+    running=$(units_running "$unit")
+    systemctl stop "$unit"
+    (apt_remove_installed "$@") && return 0
+    [[ -z $running ]] || systemctl start "$unit"
+    exit 1
+}
+
 # remove_release <folder>: deletes an app's folder, and the .new and .old an interrupted upgrade leaves next to it, each
 # as its owner (rm_owned_dir). For a folder of a root-owned parent (/opt/<app>), a link or a file there
 function remove_release() {

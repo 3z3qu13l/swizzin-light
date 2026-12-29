@@ -365,6 +365,20 @@ function _keep_user_copy() {
 }
 export -f _keep_user_copy
 
+# _set_aside <user> <file> <what>: moves a settings file of the user, as them, to <file>.bak, never over an earlier copy: out of
+# the way of the next install, which writes its own. Says where it is. Does nothing without the file
+function _set_aside() {
+    local bak=$2.bak
+    [[ -e $2 || -L $2 ]] || return 0
+    [[ ! -e $bak && ! -L $bak ]] || bak+=-$(date +%Y%m%d-%H%M%S)
+    if _as_user "$1" mv -nT "$2" "$bak" 2>> "$log"; then
+        echo_info "The $3 settings are kept in ${bak}"
+    else
+        echo_warn "Could not move ${2} to ${bak} (see $log), it stays there"
+    fi
+}
+export -f _set_aside
+
 # _keep_user_conf <owner> <file> <key>...: writes an app's fresh config, on stdin, to a file of a user. When box remove
 # kept one there, it stays, and only the <key>s, the ones swizzin imposes, are taken from the fresh one (swizconf.py); when that fails, the kept file is copied to <file>.kept. Fails when it cannot be written
 function _keep_user_conf() {
