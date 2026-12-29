@@ -1,5 +1,6 @@
 #!/bin/bash
-# Build helpers: build_deb and install_deb (what the builds compile, packaged in /root/dist and installed), apply_root_patch
+# Build helpers: build_deb, install_deb and build_installed (what the builds compile, packaged in /root/dist and installed),
+# apply_root_patch
 
 # build_deb <name> <version> <folder> <description>: packages the folder, a file tree as it goes on the system, as
 # /root/dist/<name>_<version>.deb. Exits on failure
@@ -14,13 +15,27 @@ function build_deb() {
 }
 
 # install_deb <name> <version> [hold]: installs that package, in place of the installed one, which stays when it fails, and
-# with hold keeps apt from replacing it. Exits on failure
+# with hold keeps apt from replacing it. Of the older ones in /root/dist, only the version replaced stays, to go back to it by
+# hand. Exits on failure
 function install_deb() {
+    local old deb
+    old=$(dpkg-query -W -f='${Version}' "$1" 2> /dev/null)
     if ! dpkg -i "/root/dist/$1_$2.deb" >> "$log" 2>&1; then
         echo_error "$1 $2 could not be installed, see $log"
         exit 1
     fi
     [[ $3 != hold ]] || apt-mark hold "$1" >> "$log" 2>&1
+    # the same version built again does not tell the one before it
+    [[ $old != "$2" ]] || return 0
+    for deb in "/root/dist/$1"_*.deb; do
+        [[ $deb == "/root/dist/$1_$2.deb" || $deb == "/root/dist/$1_$old.deb" ]] || rm -f "$deb"
+    done
+}
+
+# build_installed <package> <version> <program>: true when that build is installed and the program finds its libraries, which
+# an upgrade of Debian may have taken away
+function build_installed() {
+    [[ $(dpkg-query -W -f='${db:Status-Status} ${Version}' "$1" 2> /dev/null) == "installed $2" ]] && ! ldd "$3" 2>&1 | grep -q 'not found'
 }
 
 # apply_root_patch <file> <label>: applies the admin's own patch /root/<file> to the source tree in the current folder

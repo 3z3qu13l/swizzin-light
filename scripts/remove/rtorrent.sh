@@ -30,6 +30,7 @@ fi
 
 echo_progress_start "Removing rTorrent and its library ... "
 apt_remove_installed rtorrent libtorrent-rakshasa
+rm -f /root/dist/{rtorrent,libtorrent-rakshasa}_*.deb
 echo_progress_done
 
 # the socket folder's entries (rtorrent_socket_acl)
