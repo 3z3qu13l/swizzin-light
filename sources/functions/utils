@@ -1,7 +1,7 @@
 #!/bin/bash
 # Small shared helpers: installed apps, nginx reload and compression, root-owned trees, build
 # resources, wait for an HTTP answer, units (sandbox, restarts that are checked, removal), deletion as a user or as a folder's
-# owner, removal of an app, git locks, app docs links. Also reads the files below, so a script reads this one only
+# owner, removal of an app, git locks. Also reads the files below, so a script reads this one only
 
 #shellcheck source=sources/functions/ports
 . /etc/swizzin/sources/functions/ports
@@ -338,13 +338,4 @@ function app_must_start() {
 # server_ip: prints the server's IPv4 address, the one its connections to the internet leave from
 function server_ip() {
     ip route get 1 | sed -n 's/^.*src \([0-9.]*\) .*$/\1/p'
-}
-
-# app_docs <app>: prints the docs of <app> for echo_docs: its project page when swizzin.ltd has no page for it, else applications/<app>
-function app_docs() {
-    case $1 in
-        filebrowserquantum) echo https://github.com/gtsteffaniak/filebrowser ;;
-        swizdash) echo https://github.com/3z3qu13l/swizzin-dashboard ;;
-        *) echo "applications/$1" ;;
-    esac
 }
