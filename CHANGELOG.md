@@ -25,10 +25,21 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 - When a new rTorrent or qBittorrent does not start, `box upgrade` prints the command that puts the former one back. The README said it was put back.
 - Passwords cannot start or end with a space: FileBrowser Quantum refused them, and kept the old one.
 - `box install letsencrypt` stops on a value of `LE_DEFAULTCONF`, `LE_BOOL_CF` or `LE_CF_ZONEEXISTS` other than yes and no, which it read as no.
-- ruTorrent keeps its own `conf/config.php`, and swizzin's settings are in `conf/config.local.php`: nine settings of the recent versions were missing. Yours go in `conf/users/<user>/config.php`, but `$enabledOrigins` and `$profilePath`, which ruTorrent uses sooner, in `conf/config.php`. `box update` changes over; a `config.php` you had edited stays, until a release of ruTorrent changes it.
+- ruTorrent keeps its own `conf/config.php`, and swizzin's settings are in `conf/config.local.php`: nine settings of the recent versions were missing. Yours go in `conf/users/<user>/config.php`, but `$enabledOrigins` and `$profilePath`, which ruTorrent uses sooner, in `conf/config.php`. A `config.php` you edited stays, until a release of ruTorrent changes it.
+- `box status` names a Let's Encrypt certificate that ends in less than 14 days, and `box test` checks them all: nothing said that a renewal failed before the browsers refused the site.
+- `box remove qbittorrent` keeps the settings as `qBittorrent.conf.bak`, as it does for rTorrent: the next install wrote over them.
+- `box test vsftpd` logs in as you over TLS, and fails when vsftpd takes the login without it.
+- What bans an address does so after the same count, 10 refused logins in 10 minutes: SSH, the site and FTP banned after 5, the shares of FileBrowser Quantum after 20. Another count goes in `/etc/fail2ban/jail.d/swizzin-sshd.local`, `swizzin-nginx.local` or `swizzin-vsftpd.local`: a `maxretry` of yours under `[DEFAULT]` no longer counts for SSH. A new qBittorrent bans after 10 too.
+- `unattended.example.env` has no password any more: `setup.sh` makes one. It says so when the one you give is weak, which `--env` and `--skip-cracklib` accept.
 
 ### Fixed
 
+- The apps that run under your account can no longer write `~/.pam_environment`, which SSH reads at each login on Debian 12. `box update` restarts them once.
+- A Ctrl-C or a lost SSH session during `box chpasswd` no longer leaves qBittorrent or FileBrowser Quantum stopped, nor Jellyfin during `box upgrade nginx`: the same command again said it was done, and left it so.
+- fail2ban bans an address after 10 refused logins on Jellyfin in 10 minutes. nginx limits the tries at FileBrowser Quantum's login too, which it limited by itself only.
+- `box remove` leaves vsftpd, Jellyfin, qBittorrent and rTorrent as they were when apt refuses to remove them: the app stayed stopped, without its service or vsftpd's guest.
+- `box upgrade nginx` uses the configs it writes before it upgrades the package: when apt failed, nginx kept the former ones.
+- The menus of `box` and `rtx` no longer show whiptail's own help as a list of apps when there is nothing to choose.
 - An install of ruTorrent that a power cut stopped during its download starts it again: the next one took what was there for ruTorrent, and said it was installed.
 - `box upgrade rutorrent` checks that the files you changed are put back, and keeps its copy of them when one is not: it deleted it all the same. A copy left by an earlier upgrade is no longer written over.
 - The help links go to swizzin-light's wiki, no longer to the docs of swizzin, which describe other apps and settings.
@@ -67,6 +78,7 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 
 ### Removed
 
+- `qbt` (qbittorrent-cli), which came with qBittorrent, in its latest version, and which nothing here uses. It goes with the next build of qBittorrent.
 - The copy of the club-QuickBox theme kept for a day GitHub does not provide it: ruTorrent then installs without it, and `box rtx install-theme club-QuickBox` adds it.
 - The `debug` command: `box logs <app> -f`.
 - The packages php-xmlrpc, php-bcmath and ccze, which nothing uses. They stay on a server that has them.

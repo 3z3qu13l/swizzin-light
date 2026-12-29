@@ -48,6 +48,8 @@ checked() (
 check "a password that is accepted" "Good pass" "$(checked "Good pass")"
 check "a weak one is refused" "" "$(checked weak)"
 check "unless cracklib is skipped" weak "$(checked weak true)"
+# shellcheck disable=SC2030,SC2031,SC2034 # read by password_check
+check "which says so, for a weak one only" "1 0" "$(user=master1 pass=weak SKIPCRACKLIB=true && password_check | grep -c 'weak (it is too short)') $(user=master1 pass=Good SKIPCRACKLIB=true && password_check | grep -c weak)"
 check "a colon is refused all the same" "" "$(checked "a:b" true)"
 check "a space at an end too, not in the middle" "- - - in side" "$(printf '%s ' "$(checked " a" true)-" "$(checked "a " true)-" "$(checked $'a\t' true)-")$(checked "in side" true)"
 check "none, and nobody to ask" "" "$(checked "")"
@@ -79,6 +81,13 @@ check "a login reads what it did" ". ~/.bash_login user1" "$(cat "$home/.bash_pr
 echo 'own' | _as_user user1 tee "$home/.bash_profile" >/dev/null
 _home_startup user1
 check "the user's own file stays" own "$(cat "$home/.bash_profile")"
+
+echo 'theirs' | _as_user user1 tee "$home/app.conf" >/dev/null
+_set_aside user1 "$home/app.conf" App >/dev/null
+echo 'later' | _as_user user1 tee "$home/app.conf" >/dev/null
+_set_aside user1 "$home/app.conf" App >/dev/null
+check "settings set aside, never over an earlier copy" "theirs later" "$(cat "$home/app.conf.bak") $(cat "$home"/app.conf.bak-*)"
+check "nothing to set aside: nothing said" "" "$(_set_aside user1 "$home/app.conf" App)"
 
 swizdb set app/key one
 mv() { return 1; }

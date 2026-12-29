@@ -1,6 +1,9 @@
 #!/bin/bash
 # qBittorrent: Qt, libtorrent and qBittorrent builds, its service, its config and password
 
+#shellcheck source=sources/functions/fail2ban
+. /etc/swizzin/sources/functions/fail2ban
+
 # The qBittorrent release swizzin builds, with the sha256 of its GitHub source archive: root builds and installs it, so a new
 # release reaches a server only once it is changed here (CONTRIBUTING, "Updating pinned build sources")
 qbittorrent_version=5.3.2
@@ -134,16 +137,6 @@ function build_qbittorrent() {
         echo_error "Compile did not produce a qbittorrent-nox binary. Something went wrong"
         exit 1
     fi
-    # qbittorrent-cli (qbt), next to it. In a subshell: qBittorrent is built without it when it cannot be downloaded
-    cli=$(github_latest_version ludviglundgren/qbittorrent-cli)
-    if ! (release_fetch "qbittorrent-cli ${cli}" \
-        "https://github.com/ludviglundgren/qbittorrent-cli/releases/download/${cli}/qbittorrent-cli_${cli#v}_linux_amd64.tar.gz" \
-        "$qbittorrent_tmp/cli.tar.gz" "qbittorrent-cli_${cli#v}_checksums.txt") ||
-        # the archive holds the qbt binary at its root (goreleaser default layout)
-        ! tar -xf "$qbittorrent_tmp/cli.tar.gz" -C "$qbittorrent_tmp/dist/usr/bin" --no-same-owner qbt >> "${log}" 2>&1; then
-        rm -f "$qbittorrent_tmp/dist/usr/bin/qbt"
-        echo_warn "Could not add qbittorrent-cli (qbt) ${cli} to the package, qBittorrent is built without it (see $log)"
-    fi
     build_deb qbittorrent-nox "$VERSION" "$qbittorrent_tmp/dist" "qbittorrent-nox compiled by swizzin$tag"
     install_deb qbittorrent-nox "$VERSION" hold
     cd /tmp || exit 1
@@ -200,7 +193,7 @@ function qbittorrent_config() {
     _as_user "$user" mkdir -p "$dir" "/home/${user}/torrents/qbittorrent"
     _www_acl_served "${user}" torrents/qbittorrent >> "$log" 2>&1 || echo_warn "Could not let nginx read /home/${user}/torrents/qbittorrent"
     # reverse proxy support stays off: a local account could send a made-up X-Forwarded-For on the port and never meet the
-    # 5-try ban, guessing the swizzin password, which is also the user's Linux one
+    # ban, guessing the swizzin password, which is also the user's Linux one
     _write_user_file "$user" "$dir/qBittorrent.conf" << QBTCONF || {
 [BitTorrent]
 Session\DisableAutoTMMByDefault=false
@@ -219,7 +212,7 @@ WebUI\BanDuration=3600
 WebUI\CSRFProtection=true
 WebUI\ClickjackingProtection=true
 WebUI\LocalHostAuth=true
-WebUI\MaxAuthenticationFailCount=5
+WebUI\MaxAuthenticationFailCount=${f2b_maxretry}
 WebUI\Password_PBKDF2="@ByteArray($hashed)"
 WebUI\Port=${port}
 WebUI\RootFolder=

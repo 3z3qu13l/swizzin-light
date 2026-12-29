@@ -121,7 +121,7 @@ function _generate_password() {
 }
 
 # password_check: checks pass, the new password of $user, asked for when it is empty and again until it is accepted. Exits
-# when it is refused and nobody can answer. SKIPCRACKLIB=true takes a weak one
+# when it is refused and nobody can answer. SKIPCRACKLIB=true takes a weak one, and says so
 function password_check() {
     local answer result
     while :; do
@@ -152,10 +152,13 @@ function password_check() {
             _password_refused "Passwords cannot contain a colon (:)."
             continue
         fi
-        [[ $SKIPCRACKLIB != true ]] || return 0
         result=$(cracklib-check <<< "$pass")
         # the end of the line only: the password, at its start, could itself contain OK
         [[ $result != *": OK" ]] || return 0
+        if [[ $SKIPCRACKLIB == true ]]; then
+            [[ -z $result ]] || echo_warn "The password given for ${user} is weak (${result#*: }): it can be guessed, change it soon"
+            return 0
+        fi
         _password_refused "Password did not pass cracklib check: ${result#*: }."
     done
 }
@@ -301,8 +304,9 @@ function _home_private() {
 }
 export -f _home_private
 
-# What the user's login reads (bash, its completion, their systemd): files, then folders. Closed to the apps by unit_hide_keys
-export home_startup_files=".bashrc .profile .bash_aliases .bash_logout .bash_completion .config/bash_completion"
+# What the user's login reads (bash, its completion, their systemd, and .pam_environment, which sshd reads on Debian 12): files,
+# then folders. Closed to the apps by unit_hide_keys
+export home_startup_files=".pam_environment .bashrc .profile .bash_aliases .bash_logout .bash_completion .config/bash_completion"
 export home_startup_dirs="bin .local/bin .local/share/bash-completion .local/share/dbus-1 .local/share/systemd .local/share/user-tmpfiles.d .config/autostart .config/environment.d .config/systemd .config/user-tmpfiles.d"
 
 # _home_startup <user>: makes those that are missing: an app could make them otherwise. .bash_profile and .inputrc do what bash
@@ -360,6 +364,20 @@ function _keep_user_copy() {
     echo_warn "The settings kept in ${2} could not be used again (see $log): they are in ${2}.kept"
 }
 export -f _keep_user_copy
+
+# _set_aside <user> <file> <what>: moves a settings file of the user, as them, to <file>.bak, never over an earlier copy: out of
+# the way of the next install, which writes its own. Says where it is. Does nothing without the file
+function _set_aside() {
+    local bak=$2.bak
+    [[ -e $2 || -L $2 ]] || return 0
+    [[ ! -e $bak && ! -L $bak ]] || bak+=-$(date +%Y%m%d-%H%M%S)
+    if _as_user "$1" mv -nT "$2" "$bak" 2>> "$log"; then
+        echo_info "The $3 settings are kept in ${bak}"
+    else
+        echo_warn "Could not move ${2} to ${bak} (see $log), it stays there"
+    fi
+}
+export -f _set_aside
 
 # _keep_user_conf <owner> <file> <key>...: writes an app's fresh config, on stdin, to a file of a user. When box remove
 # kept one there, it stays, and only the <key>s, the ones swizzin imposes, are taken from the fresh one (swizconf.py); when that fails, the kept file is copied to <file>.kept. Fails when it cannot be written

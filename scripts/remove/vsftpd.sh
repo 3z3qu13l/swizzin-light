@@ -8,9 +8,10 @@
 #shellcheck source=sources/functions/vsftpd
 . /etc/swizzin/sources/functions/vsftpd
 
-systemctl disable -q --now vsftpd >> "$log" 2>&1
-vsftpd_guest_remove
+# first: when apt refuses, vsftpd and its guest stay as they are
 apt_remove --purge vsftpd
+systemctl reset-failed vsftpd 2> /dev/null
+vsftpd_guest_remove
 rm -f /etc/vsftpd.conf /var/log/vsftpd.log
 # its log gone, the jail would stop fail2ban starting
 f2b_jail_remove "$vsftpd_f2b_jail"

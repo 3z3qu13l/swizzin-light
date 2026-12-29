@@ -80,7 +80,7 @@ BOX_PASSWORD=<password> bash /etc/swizzin/setup.sh --unattend rtorrent rutorrent
 | Command | What it does |
 |---|---|
 | `box install jellyfin` | Adds an app |
-| `box status` | The whole server on one screen, and what is wrong |
+| `box status` | The whole server on one screen, and what is wrong, a certificate about to end included |
 | `box upgrade --all` | Updates swizzin-light, then the apps, but rTorrent, qBittorrent and nginx, which are upgraded by name, and Jellyfin, which `apt upgrade` does |
 | `box logs qbittorrent -f` | Follows an app's log |
 | `box chpasswd <user>` | Changes your password everywhere but in Jellyfin |
@@ -90,7 +90,7 @@ BOX_PASSWORD=<password> bash /etc/swizzin/setup.sh --unattend rtorrent rutorrent
 
 ## Kept safe
 
-- **Guessed passwords are banned**: fail2ban watches SSH, the site, FTP and the shared links.
+- **Guessed passwords are banned**: fail2ban watches SSH, the site, FTP, the shared links and Jellyfin.
 - **The web apps answer only through nginx**, over HTTPS. Their own ports are closed to the Internet, and to the server's other users.
 - **Your keys stay yours**: the apps that run under your account cannot read `~/.ssh` and `~/.gnupg`.
 - **Others never get your password**, which opens SSH: Jellyfin has its own, in `/root/.jellyfin.info`, and an FTP guest too, in `/root/.ftpguest.info`.

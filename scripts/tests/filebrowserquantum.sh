@@ -34,7 +34,7 @@ else
 fi
 check_nginx --open "filebrowserquantum" || BAD=true
 
-check_login_limit "FileBrowser Quantum" filebrowserquantum/api/auth/otp/generate || BAD=true
+check_login_limit "FileBrowser Quantum" filebrowserquantum/api/auth/{login,otp/generate,password/change-required} || BAD=true
 
 port=$(grep -oP ':\K[0-9]+(?=/)' <<< "$url")
 [[ -z $port ]] || check_local_guard "FileBrowser Quantum" "$port" || BAD=true

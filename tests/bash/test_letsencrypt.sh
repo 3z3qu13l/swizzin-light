@@ -68,6 +68,11 @@ le_vsftpd_hook >/dev/null
 check "another name's stays at box update" "$ftp_conf" "$(cat "$conf")"
 le_vsftpd_hook main >/dev/null
 check "not when the main site changes" 2 "$(grep -c '=/etc/nginx/ssl/new.example.com/' "$conf")"
+check "the names that have a certificate" "ftp.example.com new.example.com old.example.com" "$(le_hosts | paste -sd ' ')"
+check_rc "one valid 30 days" 1 le_cert_ending ftp.example.com
+check_rc "one that is no certificate" 0 le_cert_ending old.example.com
+openssl req -x509 -newkey rsa:2048 -nodes -days 13 -subj /CN=ftp.example.com -keyout /dev/null -out /etc/nginx/ssl/ftp.example.com/fullchain.pem 2>/dev/null
+check_rc "one that ends in 13" 0 le_cert_ending ftp.example.com
 kept_conf='rsa_cert_file=/etc/ssl/own.pem
 rsa_private_key_file=/etc/ssl/own.key'
 echo "$kept_conf" >"$conf"

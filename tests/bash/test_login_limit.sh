@@ -23,9 +23,17 @@ http {
     server {
         listen 127.0.0.1:18080;
         access_log $dir/access.log swizzin_access;
+        access_log $nginx_refused_log swizzin_refused if=\$swizzin_refused;
         location /login {
             $(nginx_login_limit)
             empty_gif;
+        }
+        location /filebrowserquantum/ {
+            return 401;
+        }
+        location /jellyfin/ {
+            if (\$http_x_answer = 200) { return 200; }
+            return 401;
         }
         location / {
             add_header X-Passed "\$swizzin_authorization";
@@ -49,6 +57,25 @@ passed() { curl -s -o /dev/null -D - -H "Authorization: $1" http://127.0.0.1:180
 check "the site password is not passed on" "" "$(passed "Basic $(printf 'user:pass' | base64)")"
 check "an app's own token is" "MediaBrowser Token=1" "$(passed "MediaBrowser Token=1")"
 curl -s -o /dev/null "http://127.0.0.1:18080/page?apikey=secret"
+# refused <path> [<header>...]: how many lines fail2ban counts for that request to FileBrowser Quantum
+refused() {
+    local path=$1 headers=() header
+    shift
+    for header in "$@"; do headers+=(-H "$header"); done
+    : >"$nginx_refused_log"
+    curl -s -o /dev/null "${headers[@]}" "http://127.0.0.1:18080/filebrowserquantum/$path"
+    grep -c "GET /filebrowserquantum/$path\"" "$nginx_refused_log"
+}
+check "a wrong password of a share is counted, not a request without one" "1 0" "$(refused public/api/x "X-Share-Password: a") $(refused public/api/x)"
+# jellyfin <path> [<curl option>...]: the same for a request to Jellyfin
+jellyfin() {
+    : >"$nginx_refused_log"
+    curl -s -o /dev/null "${@:2}" "http://127.0.0.1:18080/jellyfin/$1"
+    wc -l <"$nginx_refused_log"
+}
+login=Users/AuthenticateByName
+check "a wrong password at Jellyfin's login is too, however the app writes it" "1 1 1" "$(jellyfin "$login" -d x) $(jellyfin "emby/${login,,}/" -d x) $(jellyfin Users/0/Authenticate -d x)"
+check "a right one is not, nor a request that sends none, nor a session that ended" "0 0 0" "$(jellyfin "$login" -d x -H "X-Answer: 200") $(jellyfin "$login") $(jellyfin System/Info -d x)"
 nginx -c "$dir/nginx.conf" -s stop
 check "a key in an address stays out of the log" "0 1" "$(grep -c secret "$dir/access.log") $(grep -cF '/page?***' "$dir/access.log")"
 rm -rf "$dir" "$nginx_login_zone_conf"

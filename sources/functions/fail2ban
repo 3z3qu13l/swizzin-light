@@ -6,6 +6,9 @@ f2b_net6_filter=/etc/fail2ban/filter.d/swizzin-net6.conf
 f2b_net6_action=/etc/fail2ban/action.d/swizzin-net6.conf
 # shellcheck disable=SC2034 # used by box update and box uninstall
 f2b_sshd_jail=/etc/fail2ban/jail.d/swizzin-sshd.conf
+# how many refused logins ban an address (in 10 minutes for fail2ban), the one place that says it: SSH, the site, FTP, Jellyfin,
+# the shares of FileBrowser Quantum, and the ban of qBittorrent's own
+f2b_maxretry=10
 # fail2ban's own log, where the -net6 jails read what the others found
 f2b_log=/var/log/fail2ban.log
 
@@ -121,11 +124,12 @@ action = swizzin-net6[type=multiport, name=${jail}-net6, port=\"%(port)s\", prot
 }
 
 # f2b_sshd_jail_write: gives fail2ban's stock sshd jail, which closes port 22 only and counts one address at a time, the ports
-# sshd listens on, and over IPv6 an sshd-net6 that counts the /64
+# sshd listens on and the same count as the others, and over IPv6 an sshd-net6 that counts the /64
 function f2b_sshd_jail_write() {
-    f2b_jails_write "$f2b_sshd_jail" "# Written by swizzin (setup.sh, box update), with the settings of the sshd jail. Your changes go in swizzin-sshd.local
+    f2b_jails_write "$f2b_sshd_jail" "# Written by swizzin (setup.sh, box update), with the settings of the sshd jail but its ports and its count. Your changes go in swizzin-sshd.local
 [sshd]
-port = $(ssh_ports | paste -sd ,)" sshd
+port = $(ssh_ports | paste -sd ,)
+maxretry = ${f2b_maxretry}" sshd
 }
 
 # _f2b_ask <question>...: prints what fail2ban-client answers to each ("get sshd failregex"), one line each. One process for

@@ -15,21 +15,11 @@ if [[ -f /install/.rutorrent.lock ]]; then
     fi
 fi
 user=$(_get_master_username)
-remove_unit "rtorrent@${user}"
-# its folders, limits and scripts: out of the way of the next install, which writes its own, and never over an earlier copy
-rc=/home/${user}/.rtorrent.rc
-if [[ -e $rc || -L $rc ]]; then
-    bak=${rc}.bak
-    [[ -e $bak || -L $bak ]] && bak+=-$(date +%Y%m%d-%H%M%S)
-    if _as_user "$user" mv -nT "$rc" "$bak" 2>> "$log"; then
-        echo_info "The rTorrent settings are kept in ${bak}"
-    else
-        echo_warn "Could not move ${rc} to ${bak} (see $log), it stays there"
-    fi
-fi
-
 echo_progress_start "Removing rTorrent and its library ... "
-apt_remove_installed rtorrent libtorrent-rakshasa
+apt_remove_stopped "rtorrent@${user}" rtorrent libtorrent-rakshasa
+remove_unit "rtorrent@${user}"
+# its folders, limits and scripts
+_set_aside "$user" "/home/${user}/.rtorrent.rc" rTorrent
 rm -f /root/dist/{rtorrent,libtorrent-rakshasa}_*.deb
 echo_progress_done
 

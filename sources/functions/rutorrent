@@ -106,9 +106,6 @@ function _rutorrent_take_back() {
     echo_info "ruTorrent uses its kept settings again"
 }
 
-# the sha256, without its spaces, of the conf/config.php swizzin used to write whole: ruTorrent's of an old version
-rutorrent_former_config=c7d02ecb1dedc9b4c8810e9fb232982f69c1520cbc2e797fbd87746802031352
-
 # _rutorrent_config: what swizzin sets in ruTorrent, whose conf/config.php reads this file last
 function _rutorrent_config() {
     cat << 'EOF'
@@ -122,21 +119,20 @@ $enableCSRFCheck = true;
 EOF
 }
 
-# rutorrent_config: writes conf/config.local.php, and puts ruTorrent's own conf/config.php back in place of the former one of
-# swizzin, or when it is missing: no page works without it. One the admin changed stays, until a release of ruTorrent changes it
-# too (upgrade/rutorrent.sh). Fails, with a message, when it cannot
+# rutorrent_config: writes conf/config.local.php, and puts ruTorrent's own conf/config.php back when it is missing or empty: no
+# page works without it. One the admin changed stays, until a release of ruTorrent changes it too (upgrade/rutorrent.sh). Fails,
+# with a message, when it cannot
 function rutorrent_config() {
     local conf=/srv/rutorrent/conf own written=()
     write_if_changed "$conf/config.local.php" "$(_rutorrent_config)" || return 1
-    if [[ ! -s $conf/config.php || $(tr -d '[:space:]' < "$conf/config.php" | sha256sum) == "$rutorrent_former_config "* ]]; then
+    if [[ ! -s $conf/config.php ]]; then
         own=$(rutorrent_git show HEAD:conf/config.php 2>> "$log")
-        # before ruTorrent 5.3, it does not read config.local.php: the former one stays
-        if [[ $own == *config.local.php* ]]; then
-            write_if_changed "$conf/config.php" "$own" || return 1
-        elif [[ ! -s $conf/config.php ]]; then
+        # before ruTorrent 5.3, it does not read config.local.php
+        if [[ $own != *config.local.php* ]]; then
             echo_error "ruTorrent has no conf/config.php, and its version is too old to make one: box remove rutorrent, then box install rutorrent"
             return 1
         fi
+        write_if_changed "$conf/config.php" "$own" || return 1
     fi
     ((${#written[@]} == 0)) || rutorrent_php_restart
     return 0

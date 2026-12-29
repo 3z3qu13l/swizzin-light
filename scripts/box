@@ -122,17 +122,15 @@ function _function() {
 }
 
 # _choose_apps <title> <install|remove>: sets the array result to the apps chosen in a checklist: those to install, or the
-# installed ones to remove
+# installed ones to remove. Fails on Cancel, and when there is none
 function _choose_apps() {
-    local app installed options=() choice
+    local app installed names=()
     for app in $(_app_scripts "$2"); do
         installed=install
         [[ -f /install/.$app.lock ]] && installed=remove
-        [[ $installed == "$2" ]] && options+=("$app" '""')
+        [[ $installed == "$2" ]] && names+=("$app")
     done
-    choice=$(whiptail --title "$1" --checklist --noitem --separate-output "Make some choices:" 15 40 7 "${options[@]}" 3>&1 1>&2 2>&3)
-    result=()
-    [[ -z $choice ]] || readarray -t result <<< "$choice"
+    checklist "$1" "Make some choices:" "${names[@]}"
 }
 
 # _app_scripts <folder>: prints the apps with a script in that folder of scripts/, one per line
@@ -438,10 +436,10 @@ HELP
     _help_item update "Updates your local swizzin repository to the latest version and runs its update scripts. It checks out master and resets /etc/swizzin to it, local changes included" \
         "--dev runs the update scripts of /etc/swizzin as it is, without git (as a /etc/swizzin/.dev.lock file does every time)"
     _help_item list "Lists the packages box manages"
-    _help_item test "Checks that the given installed packages, or all of them, run and answer" "Example: box test qbittorrent"
+    _help_item test "Checks that the given installed packages, or all of them, run and answer, and that Let's Encrypt's certificates are renewed" "Example: box test qbittorrent"
     _help_item logs "Shows the last 100 lines of an installed package's journal. -f follows it, -n sets the number of lines. Says where the package writes its own log, when it has one" \
         "Example: box logs qbittorrent -f"
-    _help_item status "One screen on the server: swizzin's version, each installed package's service, restarts, address, version and last box test, disk, memory and failed services, then the problems found. Exits 0 without a problem, 1 with one, 2 when it cannot read the state. --refresh checks GitHub again for the latest versions, kept 6 hours"
+    _help_item status "One screen on the server: swizzin's version, each installed package's service, restarts, address, version and last box test, disk, memory and failed services, then the problems found, a certificate about to end included. Exits 0 without a problem, 1 with one, 2 when it cannot read the state. --refresh checks GitHub again for the latest versions, kept 6 hours"
     _help_item rtx "Installs or removes ruTorrent plugins and themes; without a subcommand it opens a menu. Short forms: itp, rmp, itt, rmt" "Example: box rtx install-theme Oblivion"
     _help_item uninstall "Removes every installed package, nginx last, then swizzin itself. The user, their home and the packages swizzin installs for itself stay"
 }
@@ -761,6 +759,12 @@ function _status() {
         printf '%-20s %-12s %8s  %-11s  %-20s %-26s %s\n' "$app" "$state" "${restarts:--}" "${since:--}" "${web:--}" "${version:--}" "${test:--}"
     done
 
+    #shellcheck source=sources/functions/letsencrypt
+    . /etc/swizzin/sources/functions/letsencrypt
+    while read -r line; do
+        ! le_cert_ending "$line" || problems+=("the certificate of $line ends in less than 14 days, or cannot be read: box test letsencrypt says why")
+    done < <(le_hosts)
+
     line=""
     while read -r target pct; do
         pct=${pct%\%}
@@ -797,6 +801,8 @@ _run_tests() {
         #shellcheck source=sources/functions/utils
         . /etc/swizzin/sources/functions/utils
         mapfile -t list < <(_get_installed_apps)
+        # it has no lock
+        ! compgen -G '/etc/nginx/ssl/*/fullchain.pem' > /dev/null || list+=(letsencrypt)
         if ((${#list[@]} == 0)); then
             echo_warn "No package is installed: nothing was tested"
             return 1

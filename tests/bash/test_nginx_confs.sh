@@ -40,6 +40,25 @@ check "an app's conf from stdin" "from stdin" "$(cat "$apps/one.conf")"
 check_rc "an empty one is refused" 1 nginx_app_conf "$apps/one.conf" App </dev/null
 check "and changes nothing" "from stdin" "$(cat "$apps/one.conf")"
 
+# box update: the login of FileBrowser Quantum, in a conf of before it was limited, with a line of the admin's
+fbq=/etc/nginx/apps/filebrowserquantum.conf
+fbq_login() {
+    (
+        nginx() { :; }
+        systemctl() { :; }
+        export -f nginx systemctl
+        bash /etc/swizzin/scripts/update/filebrowserquantum.sh >/dev/null 2>&1
+    )
+    grep -oE 'deny all|api/auth/.* ' "$fbq" | paste -sd ' '
+}
+touch /install/.filebrowserquantum.lock
+printf '%s\n' 'location /filebrowserquantum/ {' '    deny all;' '    location ~* ^/filebrowserquantum/api/auth/otp/generate {' '    }' '}' >"$fbq"
+check "box update limits the login of FileBrowser Quantum, and keeps what the admin added" "deny all api/auth/(login|otp/|password/) " "$(fbq_login)"
+sum=$(sha256sum "$fbq")
+fbq_login >/dev/null
+check "once" "$sum" "$(sha256sum "$fbq")"
+rm -f "$fbq" /install/.filebrowserquantum.lock
+
 # its functions only: without the lock it updates nothing
 rm -f /install/.nginx.lock
 # shellcheck source=scripts/update/nginx.sh

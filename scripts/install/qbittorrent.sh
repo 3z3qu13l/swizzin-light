@@ -1,7 +1,7 @@
 #!/bin/bash
 # qBittorrent Installer for swizzin
 # Author: liara
-# settings-kept: box remove asks about the torrents, the settings are written again: qBittorrent's login and port are swizzin's
+# settings-kept: box remove sets the former ones aside (_set_aside): qBittorrent's login and port are swizzin's
 
 #shellcheck source=sources/functions/qbittorrent
 . /etc/swizzin/sources/functions/qbittorrent

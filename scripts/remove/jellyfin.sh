@@ -3,9 +3,7 @@
 #shellcheck source=sources/functions/utils
 . /etc/swizzin/sources/functions/utils
 #
-# disabled first: apt remove, unlike purge, leaves its start link
-systemctl disable -q --now jellyfin.service >> "$log" 2>&1
-# jellyfin-server's purge deletes the library and the jellyfin account: it is purged only on the answer below. The
+# first: when apt refuses, Jellyfin stays as it is. jellyfin-server's purge deletes the library and the jellyfin account: it is purged only on the answer below. The
 # others (jellyfin, jellyfin-web, jellyfin-ffmpeg<N>) hold no data
 apt_remove_installed jellyfin-server
 others=$(dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 'jellyfin*' 2> /dev/null | awk '$1 ~ /^[hir]/ && $2 != "jellyfin-server" {print $2}')
@@ -15,6 +13,10 @@ if [[ $(dpkg-query -W -f='${db:Status-Status}' jellyfin-server 2> /dev/null) =~ 
     echo_error "jellyfin could not be removed, see $log"
     exit 1
 fi
+# apt remove, unlike purge, leaves its start link
+systemctl disable -q jellyfin.service >> "$log" 2>&1
+# killed when it took too long to stop
+systemctl reset-failed jellyfin 2> /dev/null
 # before the purge: it may delete the account, and its entries would stay under its uid, for the next account to get it
 _media_access_drop jellyfin >> "$log" 2>&1
 #
