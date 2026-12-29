@@ -23,18 +23,16 @@ nginx_refused_log=/var/log/nginx/swizzin-refused.log
 # clients send their password with every request ($nginx_refused_log, nginx_login_zone), after 20: a page left open with an
 # old password sends several at once. f2b_jails_write adds their IPv6 ones
 function nginx_f2b_jail_write() {
-    local conf ports ssh_port
-    # a banned address must keep SSH to lift a ban, also when SSH was moved into the apps' range
+    local conf ports='' first=10001 port
     # nginx writes this log once a login is refused, and a jail whose log is missing keeps fail2ban from starting
     [[ -e $nginx_refused_log ]] || install -o www-data -g adm -m 640 /dev/null "$nginx_refused_log"
-    ports=10001:32001
-    ssh_port=$(sshd -T 2> /dev/null | awk '$1 == "port" {print $2; exit}')
-    if [[ $ssh_port =~ ^[0-9]+$ ]] && ((ssh_port >= 10001 && ssh_port <= 32001)); then
-        ports=
-        ((ssh_port > 10001)) && ports="10001:$((ssh_port - 1)),"
-        ((ssh_port < 32001)) && ports+="$((ssh_port + 1)):32001"
-        ports=${ports%,}
-    fi
+    # a banned address must keep SSH to lift a ban, also when SSH was moved into the apps' range
+    for port in $(ssh_ports); do
+        ((port >= first && port <= 32001)) || continue
+        ((port == first)) || ports+=",${first}:$((port - 1))"
+        first=$((port + 1))
+    done
+    ((first > 32001)) || ports+=",${first}:32001"
     # nginx logs the wrong passwords at the error level; a request without one, a browser's first, is not logged
     conf=$(
         cat << JAIL
@@ -43,7 +41,7 @@ function nginx_f2b_jail_write() {
 enabled = true
 backend = auto
 logpath = /var/log/nginx/error.log
-port = http,https,8444,${ports}
+port = http,https,8444${ports}
 maxretry = 5
 findtime = 10m
 bantime = 1h
@@ -54,7 +52,7 @@ enabled = true
 backend = auto
 filter = swizzin-refused
 logpath = ${nginx_refused_log}
-port = http,https,8444,${ports}
+port = http,https,8444${ports}
 maxretry = 20
 findtime = 10m
 bantime = 1h

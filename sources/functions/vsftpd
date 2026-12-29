@@ -6,6 +6,13 @@
 
 vsftpd_f2b_jail=/etc/fail2ban/jail.d/swizzin-vsftpd.conf
 
+# vsftpd_port: prints the port vsftpd listens on, which the admin may change in its config
+function vsftpd_port() {
+    local port
+    port=$(sed -n 's/^listen_port=//p' /etc/vsftpd.conf 2> /dev/null | tail -n 1)
+    if _valid_port "$port"; then echo "$port"; else echo 21; fi
+}
+
 # vsftpd_jail_write: the master's FTP password is also their SSH one: wrong ones are banned as the site's are
 # (nginx_f2b_jail_write), with fail2ban's own vsftpd filter on vsftpd's log
 function vsftpd_jail_write() {
@@ -16,7 +23,7 @@ function vsftpd_jail_write() {
 enabled = true
 backend = auto
 logpath = /var/log/vsftpd.log
-port = ftp,ftp-data,ftps,ftps-data,32002:32101
+port = $(vsftpd_port),ftp-data,ftps,ftps-data,32002:32101
 maxretry = 5
 findtime = 10m
 bantime = 1h
@@ -84,11 +91,9 @@ function _vsftpd_guest_folders() {
 
 # _vsftpd_guest_curl <path> [<curl option>...]: a request of the guest's; its login goes on stdin
 function _vsftpd_guest_curl() {
-    local port
-    port=$(sed -n 's/^listen_port=//p' /etc/vsftpd.conf | tail -n 1)
     # -k: this only talks to this server, whose certificate may be self-signed
     printf 'user = "%s"' "$(_curl_quote "$(cat "$vsftpd_guest_info")")" |
-        curl -sk --ssl-reqd --max-time 15 --retry 5 --retry-connrefused -o /dev/null -K - "${@:2}" "ftp://127.0.0.1:${port:-21}/$1"
+        curl -sk --ssl-reqd --max-time 15 --retry 5 --retry-connrefused -o /dev/null -K - "${@:2}" "ftp://127.0.0.1:$(vsftpd_port)/$1"
 }
 
 # _vsftpd_guest_adds: true when the guest can add a file to its upload folder, and neither replace nor delete it, and the user can
