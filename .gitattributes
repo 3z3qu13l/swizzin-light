@@ -1,5 +1,3 @@
-*.bash text eol=lf
-*.fish text eol=lf
 *.sh text eol=lf
 # box, rtx, the helpers and the other files without .sh run on Linux: a CRLF checkout (Windows, autocrlf) breaks them
 scripts/** text eol=lf
@@ -11,4 +9,3 @@ sources/functions/* diff=bash
 
 .gitattributes export-ignore
 .gitignore export-ignore
-.gitkeep export-ignore

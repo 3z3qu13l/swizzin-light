@@ -134,16 +134,6 @@ function build_qbittorrent() {
         echo_error "Compile did not produce a qbittorrent-nox binary. Something went wrong"
         exit 1
     fi
-    # qbittorrent-cli (qbt), next to it. In a subshell: qBittorrent is built without it when it cannot be downloaded
-    cli=$(github_latest_version ludviglundgren/qbittorrent-cli)
-    if ! (release_fetch "qbittorrent-cli ${cli}" \
-        "https://github.com/ludviglundgren/qbittorrent-cli/releases/download/${cli}/qbittorrent-cli_${cli#v}_linux_amd64.tar.gz" \
-        "$qbittorrent_tmp/cli.tar.gz" "qbittorrent-cli_${cli#v}_checksums.txt") ||
-        # the archive holds the qbt binary at its root (goreleaser default layout)
-        ! tar -xf "$qbittorrent_tmp/cli.tar.gz" -C "$qbittorrent_tmp/dist/usr/bin" --no-same-owner qbt >> "${log}" 2>&1; then
-        rm -f "$qbittorrent_tmp/dist/usr/bin/qbt"
-        echo_warn "Could not add qbittorrent-cli (qbt) ${cli} to the package, qBittorrent is built without it (see $log)"
-    fi
     build_deb qbittorrent-nox "$VERSION" "$qbittorrent_tmp/dist" "qbittorrent-nox compiled by swizzin$tag"
     install_deb qbittorrent-nox "$VERSION" hold
     cd /tmp || exit 1

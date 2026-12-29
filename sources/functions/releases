@@ -38,36 +38,15 @@ function release_up_to_date() {
     echo_info "$1 is already at ${latest#[vV]}, its latest release"
 }
 
-# release_sum_ok <file> <asset_url> <sums_name>: true when <file>, downloaded from <asset_url>, has the sha256 that the sums
-# file <sums_name>, published next to the asset (lines "<sha256>  <asset name>"), gives for it. False, with a
-# warning that says why, when the sums file cannot be read, has no line for it, or gives another sha256.
-# It catches a corrupted or swapped asset, not a release whose publisher account was taken over (it swaps both).
-function release_sum_ok() {
-    local sums sum
-    # shellcheck disable=SC2154 # log is exported by globals.sh
-    if ! sums=$(curl -fsSL --retry 2 --connect-timeout 10 --max-time 60 "${2%/*}/$3" 2>> "$log"); then
-        echo_warn "Could not download ${2%/*}/$3 to check ${2##*/}: try again later"
-        return 1
-    fi
-    sum=$(awk -v f="${2##*/}" '{ n = $2; sub(/^[*]/, "", n); sub(/^[.][/]/, "", n) } n == f { print $1; exit }' <<< "$sums")
-    if [[ ! $sum =~ ^[0-9a-fA-F]{64}$ ]]; then
-        echo_warn "No sha256 for ${2##*/} in ${2%/*}/$3"
-        return 1
-    fi
-    sha256sum -c --status <<< "${sum}  $1" || {
-        echo_warn "The downloaded ${2##*/} does not match the sha256 in ${2%/*}/$3"
-        return 1
-    }
-}
-
 # release_digest_ok <file> <asset_url>: true when <file>, downloaded from <asset_url>
 # (https://github.com/<owner>/<repo>/releases/download/<tag>/<name>), has the sha256 GitHub's API gives for that asset
 # (its digest, computed at upload). False when it gives none: assets uploaded before June 2025 have none.
-# Like release_sum_ok, it catches a corrupted or swapped asset, not a release whose publisher account was taken over.
+# It catches a corrupted or swapped asset, not a release whose publisher account was taken over (it swaps both).
 # On failure it warns why, so an API it could not reach does not read as a swapped file
 function release_digest_ok() {
     local release digest name
     if [[ ! $2 =~ ^https://github\.com/([^/]+/[^/]+)/releases/download/([^/]+)/([^/]+)$ ]]; then
+        # shellcheck disable=SC2154 # log is exported by globals.sh
         echo "Not a GitHub release asset: $2" >> "$log"
         return 1
     fi
@@ -106,20 +85,13 @@ function release_fetch() {
     echo_progress_done
 }
 
-# _release_check <file> <url> <check>: true when the file downloaded from the URL is the one <check> says: a sha256, the
-# name of the sums file published next to it (release_sum_ok), or digest for the sha256 GitHub gives (release_digest_ok).
-# False for an empty one
+# _release_check <file> <url> <check>: true when the file downloaded from the URL is the one <check> says: a sha256, or
+# digest for the sha256 GitHub gives (release_digest_ok). False for an empty one
 function _release_check() {
     case $3 in
         '') return 1 ;;
         digest) release_digest_ok "$1" "$2" ;;
-        *)
-            if [[ $3 =~ ^[0-9a-fA-F]{64}$ ]]; then
-                sha256sum -c --status <<< "$3  $1"
-            else
-                release_sum_ok "$1" "$2" "$3"
-            fi
-            ;;
+        *) sha256sum -c --status <<< "$3  $1" ;;
     esac
 }
 

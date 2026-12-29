@@ -25,7 +25,7 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 - When a new rTorrent or qBittorrent does not start, `box upgrade` prints the command that puts the former one back. The README said it was put back.
 - Passwords cannot start or end with a space: FileBrowser Quantum refused them, and kept the old one.
 - `box install letsencrypt` stops on a value of `LE_DEFAULTCONF`, `LE_BOOL_CF` or `LE_CF_ZONEEXISTS` other than yes and no, which it read as no.
-- ruTorrent keeps its own `conf/config.php`, and swizzin's settings are in `conf/config.local.php`: nine settings of the recent versions were missing. Yours go in `conf/users/<user>/config.php`, but `$enabledOrigins` and `$profilePath`, which ruTorrent uses sooner, in `conf/config.php`. `box update` changes over; a `config.php` you had edited stays, until a release of ruTorrent changes it.
+- ruTorrent keeps its own `conf/config.php`, and swizzin's settings are in `conf/config.local.php`: nine settings of the recent versions were missing. Yours go in `conf/users/<user>/config.php`, but `$enabledOrigins` and `$profilePath`, which ruTorrent uses sooner, in `conf/config.php`. A `config.php` you edited stays, until a release of ruTorrent changes it.
 - `box status` names a Let's Encrypt certificate that ends in less than 14 days, and `box test` checks them all: nothing said that a renewal failed before the browsers refused the site.
 - `box remove qbittorrent` keeps the settings as `qBittorrent.conf.bak`, as it does for rTorrent: the next install wrote over them.
 - `box test vsftpd` logs in as you over TLS, and fails when vsftpd takes the login without it.
@@ -76,6 +76,7 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 
 ### Removed
 
+- `qbt` (qbittorrent-cli), which came with qBittorrent, in its latest version, and which nothing here uses. It goes with the next build of qBittorrent.
 - The copy of the club-QuickBox theme kept for a day GitHub does not provide it: ruTorrent then installs without it, and `box rtx install-theme club-QuickBox` adds it.
 - The `debug` command: `box logs <app> -f`.
 - The packages php-xmlrpc, php-bcmath and ccze, which nothing uses. They stay on a server that has them.

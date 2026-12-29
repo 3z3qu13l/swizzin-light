@@ -9,9 +9,8 @@ url=https://github.com/owner/app/releases/download/v2/app.tar.gz
 file=/root/app.tar.gz
 sum=$(echo release | sha256sum | cut -d' ' -f1)
 other=$(echo other | sha256sum | cut -d' ' -f1)
-published="$other  other.tar.gz"$'\n'"$sum  app.tar.gz"
 reachable=1
-# the release at its URL, the sums file next to it
+# the release at its URL, and GitHub's answer on it
 curl() {
     local out='' url=${*: -1}
     while (($#)); do
@@ -20,7 +19,7 @@ curl() {
     done
     [[ -n $reachable ]] || return 22
     case $url in
-    */sums.txt) echo "$published" ;;
+    *api.github.com*) echo "{\"assets\": [{\"name\": \"$asset\", \"digest\": \"sha256:$given\"}]}" ;;
     *) echo release >"$out" ;;
     esac
 }
@@ -31,14 +30,16 @@ fetch() {
     echo "$? $([[ -f $file ]] && echo file)"
 }
 
-check "the right sum in the sums file" "0 file" "$(fetch sums.txt)"
+asset=app.tar.gz given=$sum
+check "the sha256 GitHub gives" "0 file" "$(fetch digest)"
 check "the right sha256" "0 file" "$(fetch "$sum")"
 check "another sha256" "1 " "$(fetch "$other")"
 check "no sha256 known for this version" "1 " "$(fetch "")"
-published="$other  app.tar.gz"
-check "another sum in the sums file" "1 " "$(fetch sums.txt)"
-published="$sum  other.tar.gz"
-check "no line for the file" "1 " "$(fetch sums.txt)"
+given=$other
+check "GitHub gives another one" "1 " "$(fetch digest)"
+asset=other.tar.gz given=$sum
+check "none for this file" "1 " "$(fetch digest)"
+check "what is no sha256" "1 " "$(fetch sums.txt)"
 reachable=
 check "no answer" "1 " "$(fetch "$sum")"
 
