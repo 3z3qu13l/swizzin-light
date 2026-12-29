@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build helpers: build_deb, install_deb and build_installed (what the builds compile, packaged in /root/dist and installed),
-# apply_root_patch
+# build_restart, apply_root_patch
 
 # build_deb <name> <version> <folder> <description>: packages the folder, a file tree as it goes on the system, as
 # /root/dist/<name>_<version>.deb. Exits on failure
@@ -36,6 +36,28 @@ function install_deb() {
 # an upgrade of Debian may have taken away
 function build_installed() {
     [[ $(dpkg-query -W -f='${db:Status-Status} ${Version}' "$1" 2> /dev/null) == "installed $2" ]] && ! ldd "$3" 2>&1 | grep -q 'not found'
+}
+
+# build_restart <Name> <unit> <version> <package>...: restarts the unit after the install of that version (restart_checked). When it
+# does not stay up, fails with the command that puts back the former version of these packages, the first one held: dpkg -i takes
+# the hold off. Not done here: the cause may be the app's own settings, which the former version would not repair
+function build_restart() {
+    local name=$1 unit=$2 version=$3 package former debs=()
+    shift 3
+    restart_checked "$name" "$unit" && return 0
+    former=$(find /root/dist -maxdepth 1 -name "$1_*.deb" ! -name "$1_${version}.deb" -printf '%f\n' 2> /dev/null | sort -V | tail -n 1)
+    for package in "$@"; do
+        debs+=("/root/dist/${package}_${former#"$1_"}")
+        [[ -n $former && -f ${debs[-1]} ]] && continue
+        echo_warn "/root/dist has no former version of ${name} to go back to"
+        return 1
+    done
+    former=${former#"$1_"}
+    echo_info "If its settings are not the cause, this puts ${name} ${former%.deb} back:"
+    # not through echo_info, which cuts long lines: it is to be copied. reset-failed: after several crashes, systemd refuses to
+    # start it for minutes
+    printf '%s\n' "dpkg -i ${debs[*]} && apt-mark hold $1 && systemctl reset-failed ${unit} && systemctl restart ${unit}" | tee -a "$log"
+    return 1
 }
 
 # apply_root_patch <file> <label>: applies the admin's own patch /root/<file> to the source tree in the current folder

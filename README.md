@@ -94,7 +94,7 @@ BOX_PASSWORD=<password> bash /etc/swizzin/setup.sh --unattend rtorrent rutorrent
 - **The web apps answer only through nginx**, over HTTPS. Their own ports are closed to the Internet, and to the server's other users.
 - **Your keys stay yours**: the apps that run under your account cannot read `~/.ssh` and `~/.gnupg`.
 - **Others never get your password**, which opens SSH: Jellyfin has its own, in `/root/.jellyfin.info`, and an FTP guest too, in `/root/.ftpguest.info`.
-- **An upgrade that fails is undone**: when the new version of an app does not answer, the former one is put back.
+- **An upgrade by `box` that fails is undone**: when the new version of an app does not answer, the former one is put back. For rTorrent and qBittorrent, whose own settings may be the cause, `box` gives you the command that does it, when it still has a former version.
 
 One thing is left to you: swizzin-light does not apply Debian's security fixes. `apt-get install -y unattended-upgrades`, then `dpkg-reconfigure -plow unattended-upgrades`, does it every day ([what it covers](https://github.com/3z3qu13l/swizzin-light/wiki/Updating-and-uninstalling#security-updates-of-the-system)).
 

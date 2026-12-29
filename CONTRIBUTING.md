@@ -26,7 +26,7 @@ sudo bash tests/bash/run.sh                    # on a test server or any Debian:
 |---|---|
 | `scripts/install/<app>.sh` | Installs, checks that the app answers (`app_must_start`), then touches `/install/.<app>.lock` as its last step. Runs again after a failure at any step, and over kept data |
 | `scripts/nginx/<app>.sh` | Writes `/etc/nginx/apps/<app>.conf` with `nginx_app_conf`. `box upgrade nginx` runs it again |
-| `scripts/upgrade/<app>.sh` | Puts the former version back when the new one does not answer: `release_swap` |
+| `scripts/upgrade/<app>.sh` | Puts the former version back when the new one does not answer (`release_swap`), or says why not on a `# no-rollback:` line. rTorrent and qBittorrent give the command that does it (`build_restart`) |
 | `scripts/remove/<app>.sh` | Asks before deleting data (`ask_purge`), undoes all the install did, deletes the lock last. Exits 10 when the admin answers no |
 | `scripts/tests/<app>.sh` | `box test`: the unit, the port, the page, and that a request without the login is refused |
 | `scripts/update/*.sh` | Run by every `box update`, in name order, on every server: each checks its own lock, never asks, and changes nothing the second time |

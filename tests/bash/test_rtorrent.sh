@@ -64,4 +64,21 @@ installed=0.2
 install_deb app 0.2
 check "built again, the former one still" "app-other_0.0.deb app_0.1.deb app_0.2.deb" "$(kept)"
 
+# a new version that does not stay up: the command that puts the former one back, on one line
+rm -f /root/dist/*.deb
+restart_checked() { [[ -n $stays ]]; }
+touch /root/dist/{app,lib}_0.{9,10,11}.deb
+back() { build_restart App app@me 0.11 app lib 2>&1; }
+check "the former version, by number, both packages, held again" "dpkg -i /root/dist/app_0.10.deb /root/dist/lib_0.10.deb && apt-mark hold app && systemctl reset-failed app@me && systemctl restart app@me" "$(back | grep '^dpkg')"
+check_rc "and a failure" 1 back
+rm /root/dist/lib_0.10.deb
+check "no command that would put one of them only" "" "$(back | grep '^dpkg')"
+rm /root/dist/app_0.{9,10}.deb
+check "nor without a former version" 1 "$(back | grep -c 'no former version')"
+stays=1
+check "one that stays up says nothing" "0 " "$(
+    back
+    echo "$? "
+)"
+
 exit "$fails"

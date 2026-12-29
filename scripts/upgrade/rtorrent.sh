@@ -2,7 +2,8 @@
 # rtorrent upgrade/reinstall script
 # Author: liara
 # no-rollback: restore_old_rtorrent reinstalls the former packages when the new ones cannot be installed. Once
-# they are, they stay: a line of the .rtorrent.rc can keep rTorrent from starting, which the former one would not repair
+# they are, they stay: a line of the .rtorrent.rc can keep rTorrent from starting, which the former one would not repair.
+# box gives the command that puts them back then (build_restart)
 
 #shellcheck source=sources/functions/rtorrent
 . /etc/swizzin/sources/functions/rtorrent
@@ -10,7 +11,7 @@
 unit=rtorrent@$(_get_master_username)
 if rtorrent_current; then
     echo_info "rTorrent ${rtorrent_version} is already installed, it is not built again (RTORRENT_REBUILD=yes does it)"
-    if unit_stale "$unit" /usr/bin/rtorrent; then restart_checked rTorrent "$unit" || exit 1; fi
+    if unit_stale "$unit" /usr/bin/rtorrent; then build_restart rTorrent "$unit" "$rtorrent_version" rtorrent libtorrent-rakshasa || exit 1; fi
     exit 0
 fi
 
@@ -31,8 +32,8 @@ done
 # the build leaves the installed rTorrent alone: one that restarts meanwhile, or after a failed build, still finds it
 build_rtorrent
 # after the build, which takes minutes: one started meanwhile gets the new version too
-running=()
-if unit_wanted "$unit"; then running=("$unit"); fi
+wanted=
+if unit_wanted "$unit"; then wanted=1; fi
 
 # from here until the new rTorrent is installed, put the previous one back if the upgrade stops
 restore_old_rtorrent() {
@@ -55,5 +56,5 @@ fi
 trap tmp_exit EXIT
 tmp_exec_restore
 
-restart_checked rTorrent "${running[@]}" || exit 1
+[[ -z $wanted ]] || build_restart rTorrent "$unit" "$rtorrent_version" rtorrent libtorrent-rakshasa || exit 1
 echo_success "rTorrent upgraded"
