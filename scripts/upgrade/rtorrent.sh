@@ -7,6 +7,13 @@
 #shellcheck source=sources/functions/rtorrent
 . /etc/swizzin/sources/functions/rtorrent
 
+unit=rtorrent@$(_get_master_username)
+if rtorrent_current; then
+    echo_info "rTorrent ${rtorrent_version} is already installed, it is not built again (RTORRENT_REBUILD=yes does it)"
+    if unit_stale "$unit" /usr/bin/rtorrent; then restart_checked rTorrent "$unit" || exit 1; fi
+    exit 0
+fi
+
 # its EXIT trap is replaced by restore_old_rtorrent, which calls tmp_exit, while the packages are replaced
 tmp_exec
 
@@ -24,7 +31,6 @@ done
 # the build leaves the installed rTorrent alone: one that restarts meanwhile, or after a failed build, still finds it
 build_rtorrent
 # after the build, which takes minutes: one started meanwhile gets the new version too
-unit=rtorrent@$(_get_master_username)
 running=()
 if unit_wanted "$unit"; then running=("$unit"); fi
 

@@ -61,6 +61,7 @@ if [[ -f /.swapfile ]] && ! grep -qsE '^\s*/\.swapfile\s' /etc/fstab && ! grep -
     rm -f /.swapfile
 fi
 if [[ $(readlink /etc/bash_completion.d/box) == /etc/swizzin/* ]]; then rm -f /etc/bash_completion.d/box; fi
+# of the debug command it had
 rm -f /etc/profile.d/swizzin-debug.sh
 # shellcheck disable=SC2016 # matches the literal line $PATH:...
 sed -i '/^export PATH=\$PATH:\/usr\/local\/bin\/swizzin$/d' /root/.bashrc
@@ -73,8 +74,9 @@ echo_info "Kept: the non-free apt component swizzin enabled"
 if [[ -f /etc/apt/sources.list.d/nodesource.list ]]; then
     echo_info "Kept: Node.js and its NodeSource apt source, which swizdash added: apt purge nodejs and delete /etc/apt/sources.list.d/nodesource.list and /etc/apt/preferences.d/swizzin-nodesource if nothing else needs them"
 fi
-if [[ -d /root/dist ]]; then
-    echo_info "Kept: /root/dist, the packages swizzin built (rTorrent, qBittorrent): delete it if you no longer need them"
+# the packages it built went with their app
+if ! rmdir /root/dist 2> /dev/null && [[ -d /root/dist ]]; then
+    echo_info "Kept: /root/dist, packages swizzin built: delete it if you no longer need them"
 fi
 echo_info "BBR, the raised open file limit and kernel.yama.ptrace_scope stay in effect until the next reboot"
 

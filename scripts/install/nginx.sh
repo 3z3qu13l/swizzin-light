@@ -37,15 +37,14 @@ fi
 #shellcheck source=sources/functions/nginx
 . /etc/swizzin/sources/functions/nginx
 
-APT=(nginx libnginx-mod-http-fancyindex ssl-cert php-fpm php-cli php-xml php-curl php-xmlrpc php-mbstring php-opcache php-zip)
 # for box remove: PHP stays on a server that had it before
 apt_record_added nginx/packages php-common
-apt_install "${APT[@]}"
-
-mkdir -p /srv
+apt_install nginx libnginx-mod-http-fancyindex ssl-cert
 #shellcheck source=sources/functions/php
 . /etc/swizzin/sources/functions/php
+php_install
 php_settings
+mkdir -p /srv
 
 rm -rf /etc/nginx/sites-enabled/default
 

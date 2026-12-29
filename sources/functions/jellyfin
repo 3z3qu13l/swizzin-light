@@ -5,7 +5,7 @@
 . /etc/swizzin/sources/functions/utils
 
 jellyfin_xml=/etc/jellyfin/network.xml
-# its certificate, for its own HTTPS port (8920)
+# its certificate, for its own HTTPS port
 # shellcheck disable=SC2034 # read by the scripts that source this file
 jellyfin_pfx=/etc/jellyfin/swizzin.pfx
 # its admin's user:password, root's only
@@ -14,7 +14,7 @@ jellyfin_client='MediaBrowser Client="swizzin", Device="swizzin", DeviceId="swiz
 
 # _jellyfin_api: prints Jellyfin's address on this server, its base URL included
 function _jellyfin_api() {
-    echo "https://127.0.0.1:8920$(_read_owned "$jellyfin_xml" | xml_value BaseUrl 2> /dev/null)"
+    echo "https://127.0.0.1:$(jellyfin_ports | tail -n 1)$(_read_owned "$jellyfin_xml" | xml_value BaseUrl 2> /dev/null)"
 }
 
 # jellyfin_ports: prints the ports it listens on, plain HTTP then HTTPS, each its default without a valid one in network.xml
@@ -61,7 +61,7 @@ function jellyfin_finish_wizard() {
     if [[ $finished == true ]] && ! swizdb get jellyfin/new > /dev/null 2>&1; then return 0; fi
     user=$(_get_master_username)
     pw=$(_jellyfin_password "$user")
-    [[ -n $pw ]] && unit_has_port jellyfin 8920 || return 1
+    [[ -n $pw ]] && unit_has_port jellyfin "$(jellyfin_ports | tail -n 1)" || return 1
     call=(curl -sfk --max-time 10 -o /dev/null)
     if [[ $finished == false ]]; then
         # shellcheck disable=SC2016 # the $ is jq's

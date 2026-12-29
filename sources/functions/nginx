@@ -23,18 +23,16 @@ nginx_refused_log=/var/log/nginx/swizzin-refused.log
 # clients send their password with every request ($nginx_refused_log, nginx_login_zone), after 20: a page left open with an
 # old password sends several at once. f2b_jails_write adds their IPv6 ones
 function nginx_f2b_jail_write() {
-    local conf ports ssh_port
-    # a banned address must keep SSH to lift a ban, also when SSH was moved into the apps' range
+    local conf ports='' first=10001 port
     # nginx writes this log once a login is refused, and a jail whose log is missing keeps fail2ban from starting
     [[ -e $nginx_refused_log ]] || install -o www-data -g adm -m 640 /dev/null "$nginx_refused_log"
-    ports=10001:32001
-    ssh_port=$(sshd -T 2> /dev/null | awk '$1 == "port" {print $2; exit}')
-    if [[ $ssh_port =~ ^[0-9]+$ ]] && ((ssh_port >= 10001 && ssh_port <= 32001)); then
-        ports=
-        ((ssh_port > 10001)) && ports="10001:$((ssh_port - 1)),"
-        ((ssh_port < 32001)) && ports+="$((ssh_port + 1)):32001"
-        ports=${ports%,}
-    fi
+    # a banned address must keep SSH to lift a ban, also when SSH was moved into the apps' range
+    for port in $(ssh_ports); do
+        ((port >= first && port <= 32001)) || continue
+        ((port == first)) || ports+=",${first}:$((port - 1))"
+        first=$((port + 1))
+    done
+    ((first > 32001)) || ports+=",${first}:32001"
     # nginx logs the wrong passwords at the error level; a request without one, a browser's first, is not logged
     conf=$(
         cat << JAIL
@@ -43,7 +41,7 @@ function nginx_f2b_jail_write() {
 enabled = true
 backend = auto
 logpath = /var/log/nginx/error.log
-port = http,https,8444,${ports}
+port = http,https,8444${ports}
 maxretry = 5
 findtime = 10m
 bantime = 1h
@@ -54,7 +52,7 @@ enabled = true
 backend = auto
 filter = swizzin-refused
 logpath = ${nginx_refused_log}
-port = http,https,8444,${ports}
+port = http,https,8444${ports}
 maxretry = 20
 findtime = 10m
 bantime = 1h
@@ -113,9 +111,7 @@ map $http_referer $swizzin_referer {
 log_format swizzin_access '"'"'$remote_addr - $remote_user [$time_local] "$swizzin_request" $status $body_bytes_sent "$swizzin_referer" "$http_user_agent"'"'"';
 log_format swizzin_refused '"'"'$time_iso8601 $remote_addr "$request_method $uri"'"'"';
 access_log '"$nginx_refused_log"' swizzin_refused if=$swizzin_refused;'
-    [[ $(cat "$nginx_login_zone_conf" 2> /dev/null) == "$zone" ]] && return 0
-    mkdir -p "${nginx_login_zone_conf%/*}"
-    printf '%s\n' "$zone" > "$nginx_login_zone_conf"
+    write_if_changed "$nginx_login_zone_conf" "$zone"
 }
 
 # nginx_access_log: prints the log lines of a server block of swizzin's, which replace those of the http block: the same ones
@@ -199,7 +195,7 @@ function nginx_ssl_listen() {
 # base config, written again by box update. Kept when unchanged
 function nginx_proxy_app_snippet() {
     # shellcheck disable=SC2016 # nginx variables, written as they are
-    local conf=/etc/nginx/snippets/proxy-app.conf snippet='proxy_http_version 1.1;
+    local snippet='proxy_http_version 1.1;
 # with its port, as the browser wrote it: apps compare it to the Origin of a WebSocket, and build links with it
 proxy_set_header Host $http_host;
 # the visitor'"'"'s own address only, never a list they sent
@@ -210,9 +206,7 @@ proxy_set_header Upgrade $http_upgrade;
 proxy_set_header Connection $http_connection;
 proxy_buffering off;
 client_max_body_size 0;'
-    [[ $(cat "$conf" 2> /dev/null) == "$snippet" ]] && return 0
-    mkdir -p "${conf%/*}"
-    printf '%s\n' "$snippet" > "$conf"
+    write_if_changed /etc/nginx/snippets/proxy-app.conf "$snippet"
 }
 
 # nginx_base_conf: writes the configs every app relies on: the default site (snakeoil certificate, server_name _), the SSL
@@ -289,6 +283,11 @@ function nginx_main_host() {
     local host
     host=$(awk '$1 == "server_name" {sub(/;.*/, "", $2); print $2; exit}' /etc/nginx/sites-enabled/default 2> /dev/null)
     echo "${host:-_}"
+}
+
+# nginx_main_setting <directive>: prints the value the main site gives it first, such as ssl_certificate's, nothing without one
+function nginx_main_setting() {
+    grep -m1 -oP "^\s*$1\s+\K[^;]+" /etc/nginx/sites-enabled/default 2> /dev/null
 }
 
 # nginx_filter_changes <owner> <file> <filter...>: succeeds when the filter, as _rewrite_file runs it, would change the
@@ -422,8 +421,8 @@ function nginx_rewrite_stopped() {
 # nothing, when the main site has no certificate. box install letsencrypt runs again each nginx script that calls it
 function nginx_ssl_server_head() {
     local cert key
-    cert=$(grep -m1 -oP '^\s*ssl_certificate\s+\K[^;]+' /etc/nginx/sites-enabled/default)
-    key=$(grep -m1 -oP '^\s*ssl_certificate_key\s+\K[^;]+' /etc/nginx/sites-enabled/default)
+    cert=$(nginx_main_setting ssl_certificate)
+    key=$(nginx_main_setting ssl_certificate_key)
     [[ -n $cert && -n $key ]] || return 1
     nginx_ssl_listen "$1"
     printf '  server_name _;\n  ssl_certificate %s;\n  ssl_certificate_key %s;\n  include snippets/ssl-params.conf;\n  server_tokens off;\n' "$cert" "$key"
@@ -443,9 +442,8 @@ function nginx_hsts() {
 # nginx_hsts_default: gives the main site's HTTPS server block the HSTS line of its certificate (nginx_hsts), or
 # takes it away
 function nginx_hsts_default() {
-    local f=/etc/nginx/sites-enabled/default cert new
-    cert=$(grep -m1 -oP '^\s*ssl_certificate\s+\K[^;]+' "$f")
-    new=$(awk -v h="$(nginx_hsts "$cert")" '
+    local f=/etc/nginx/sites-enabled/default new
+    new=$(awk -v h="$(nginx_hsts "$(nginx_main_setting ssl_certificate)")" '
         /^[ \t]*add_header Strict-Transport-Security / { next }
         { print }
         h != "" && !done && /^[ \t]*ssl_certificate_key / { print h; done = 1 }

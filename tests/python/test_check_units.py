@@ -1,14 +1,10 @@
 """Tests of .github/scripts/check_units.py: python3 -m unittest discover -s tests/python"""
 
-import importlib.util
 import unittest
-from pathlib import Path
 
-SOURCE = Path(__file__).resolve().parents[2] / ".github" / "scripts" / "check_units.py"
-spec = importlib.util.spec_from_file_location("check_units", SOURCE)
-assert spec and spec.loader
-check_units = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(check_units)
+from loader import load
+
+check_units = load(".github/scripts/check_units.py")
 
 
 def unit(*settings: str) -> str:

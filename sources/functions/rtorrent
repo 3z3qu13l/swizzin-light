@@ -90,6 +90,16 @@ function build_rtorrent() {
         _rakshasa_build rtorrent rtorrent "$rtorrent_sha256" --with-xmlrpc-tinyxml2
 }
 
+# rtorrent_current: true when rTorrent $rtorrent_version and its library are installed and run, with nothing to build:
+# RTORRENT_REBUILD=yes, or a patch of the admin's, builds them again
+function rtorrent_current() {
+    local package
+    [[ ${RTORRENT_REBUILD,,} != yes ]] || return 1
+    for package in libtorrent-rakshasa rtorrent; do
+        [[ ! -f /root/${package}-${rtorrent_version}.patch ]] && build_installed "$package" "$rtorrent_version" /usr/bin/rtorrent || return 1
+    done
+}
+
 # install_rtorrent: installs what build_rtorrent packaged, in place of the installed packages. Exits on failure
 function install_rtorrent() {
     echo_progress_start "Installing rTorrent ${rtorrent_version}"

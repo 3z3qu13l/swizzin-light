@@ -27,7 +27,7 @@ check "the same one does nothing" "0 one " "$(update one)"
 check "one that does not stay up: the former one is back" "1 one rtorrent@master1 rtorrent@master1" "$(update bad)"
 up=
 check "an app that is stopped stays stopped" "0 two " "$(update two)"
-check "no draft left behind" "" "$(compgen -G "$file.??????")"
+check "no draft left behind" "" "$(compgen -G "$file.*")"
 
 for app in rtorrent qbittorrent filebrowserquantum; do
     # shellcheck source=/dev/null

@@ -57,7 +57,7 @@ if recorded=$(swizdb get nginx/packages 2> /dev/null) && [[ " $recorded " != *" 
 elif [[ -n $php_dependants ]]; then
     echo_warn "PHP stays, removing it would also remove: ${php_dependants//$'\n'/ }"
 elif ! (
-    apt_remove php php-cli php-fpm php-dev php-xml php-curl php-xmlrpc php-json php-opcache
+    apt_remove php php-cli php-fpm php-dev php-xml php-curl php-json php-opcache
     apt_remove --purge 'php-*'
 ); then
     echo_warn "apt could not remove PHP (see $log): it stays, with /etc/php. Once apt works again: apt-get purge 'php*'"

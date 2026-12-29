@@ -9,12 +9,32 @@ f2b_sshd_jail=/etc/fail2ban/jail.d/swizzin-sshd.conf
 # fail2ban's own log, where the -net6 jails read what the others found
 f2b_log=/var/log/fail2ban.log
 
+# ssh_ports: prints the ports sshd listens on, one per line, 22 when it cannot tell. Not its "port" lines, which a port given in
+# a ListenAddress is not in
+function ssh_ports() {
+    local ports
+    ports=$(sshd -T 2> /dev/null | awk '$1 == "listenaddress" {sub(/.*:/, "", $2); print $2}' | sort -nu)
+    echo "${ports:-22}"
+}
+
+# f2b_jail_has_ports <jail file> <port>...: fails, with a warning, when the ports that file closes to a banned address are not
+# all of these: the service was moved to another one since swizzin wrote it
+function f2b_jail_has_ports() {
+    local port
+    for port in "${@:2}"; do
+        grep -qsE "^port = (.*,)?${port}(,|\$)" "$1" && continue
+        echo_warn "fail2ban does not close port ${port} to those it bans (${1}): run box update"
+        return 1
+    done
+}
+
 # f2b_file <file> <content>: writes a file of fail2ban when it differs, for the next f2b_jails_write to reload it. Does
 # nothing without fail2ban, which f2b_jails_write says
 function f2b_file() {
-    [[ ! -d ${1%/*} || $(cat "$1" 2> /dev/null) == "$2" ]] && return 0
-    printf '%s\n' "$2" > "$1"
-    f2b_changed=1
+    local written=()
+    [[ -d ${1%/*} ]] || return 0
+    write_if_changed "$1" "$2"
+    ((${#written[@]} == 0)) || f2b_changed=1
 }
 
 # _f2b_reload: has fail2ban read its files again. Warns when it does not
@@ -98,6 +118,14 @@ action = swizzin-net6[type=multiport, name=${jail}-net6, port=\"%(port)s\", prot
         echo_warn "fail2ban is not running: wrong passwords are banned once it starts"
     fi
     f2b_changed=
+}
+
+# f2b_sshd_jail_write: gives fail2ban's stock sshd jail, which closes port 22 only and counts one address at a time, the ports
+# sshd listens on, and over IPv6 an sshd-net6 that counts the /64
+function f2b_sshd_jail_write() {
+    f2b_jails_write "$f2b_sshd_jail" "# Written by swizzin (setup.sh, box update), with the settings of the sshd jail. Your changes go in swizzin-sshd.local
+[sshd]
+port = $(ssh_ports | paste -sd ,)" sshd
 }
 
 # _f2b_ask <question>...: prints what fail2ban-client answers to each ("get sshd failregex"), one line each. One process for

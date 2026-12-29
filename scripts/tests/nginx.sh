@@ -2,6 +2,8 @@
 
 #shellcheck source=sources/functions/tests
 . /etc/swizzin/sources/functions/tests
+#shellcheck source=sources/functions/fail2ban
+. /etc/swizzin/sources/functions/fail2ban
 
 echo_log_only "Checking nginx config"
 nginx -t > /dev/null 2>&1 || {
@@ -34,5 +36,7 @@ for socket in /run/php/php[0-9]*-fpm.sock; do
 done
 
 check_f2b_jails sshd nginx-http-auth swizzin-refused || BAD="true"
+# shellcheck disable=SC2046 # one port per word
+[[ ! -f $f2b_sshd_jail ]] || f2b_jail_has_ports "$f2b_sshd_jail" $(ssh_ports) || BAD="true"
 
 evaluate_bad "nginx"

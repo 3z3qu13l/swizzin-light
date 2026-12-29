@@ -11,22 +11,13 @@ if [ -f /install/.rutorrent.lock ]; then
     rutorrent_user_config && rutorrent_setup || rc=1
     rutorrent_plugins_update || rc=1
 
-    # Only a clone of its own: a copy without .git would make git act on /srv/rutorrent itself.
-    if [[ -d $cqbdir/.git && $(git -C "$cqbdir" config --get remote.origin.url) == "$rutorrent_cqb_url" ]]; then
-        if git -C "$cqbdir" fetch >> "$log" 2>&1 &&
-            [[ ! $(git -C "$cqbdir" rev-parse HEAD) == $(git -C "$cqbdir" rev-parse '@{u}') ]]; then
+    if [[ -d $cqbdir ]]; then
+        latest=$(git ls-remote "$rutorrent_cqb_url" refs/heads/main 2>> "$log" | cut -f 1)
+        # a copy without .git would make git answer for /srv/rutorrent
+        if [[ -n $latest && ! (-d $cqbdir/.git && $(git -C "$cqbdir" rev-parse HEAD) == "$latest") ]]; then
             echo_progress_start "Updating rutorrent theme"
-            # not a pull: a shallow clone cannot merge once the fork's branch is rewritten
-            git -C "$cqbdir" reset --hard '@{u}' >> "$log" 2>&1
-            echo_progress_done
+            rutorrent_club_quickbox && echo_progress_done
         fi
-    elif [[ -d $cqbdir ]] && rm -rf "${cqbdir}.new" && rutorrent_cqb_clone "${cqbdir}.new"; then
-        # the copy kept by swizzin while GitHub was unavailable: switch to the clone of its fork
-        echo_progress_start "Updating rutorrent theme from GitHub"
-        rm -rf "${cqbdir}.old" && mv "$cqbdir" "${cqbdir}.old" && mv "${cqbdir}.new" "$cqbdir" && rm -rf "${cqbdir}.old"
-        echo_progress_done
-    else
-        rm -rf "${cqbdir}.new"
     fi
 
     if [[ -d /srv/rutorrent/plugins/geoip ]] && [[ ! -f $rutorrent_geoip_unit.timer || ! -d /srv/rutorrent/plugins/geoip-dbip ]]; then

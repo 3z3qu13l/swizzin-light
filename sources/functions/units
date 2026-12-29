@@ -52,14 +52,7 @@ EOF
 # unit_write <unit> <content>: writes /etc/systemd/system/<unit>.service (<unit> ends in @ for a template), then reloads
 # systemd. Fails, with a message and the former one left whole, when it cannot
 function unit_write() {
-    local file=/etc/systemd/system/$1.service tmp
-    if tmp=$(mktemp "$file.XXXXXX") && printf '%s\n' "$2" > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$file"; then
-        systemctl daemon-reload
-        return
-    fi
-    rm -f "$tmp"
-    echo_error "Could not write ${file} (full disk?)"
-    return 1
+    write_if_changed "/etc/systemd/system/$1.service" "$2" && systemctl daemon-reload
 }
 
 # unit_update <app> <content>: brings the unit of an installed app up to date, for box update: the protections added since its

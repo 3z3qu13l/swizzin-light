@@ -28,11 +28,22 @@ function _libtorrent_built() {
     echo_info "libtorrent ${version} is already built, it is not compiled again (LIBTORRENT_REBUILD=yes does it)"
 }
 
+# _qt_of_debian: true when Debian's Qt is recent enough
+function _qt_of_debian() {
+    dpkg --compare-versions "$(get_candidate_version qt6-base-dev)" ge "$qt_minimum_version"
+}
+
+# _qt_current: true when install_qt has nothing to change: no qt6-swizzin, or the pinned ones where Debian's Qt is still too old
+function _qt_current() {
+    check_installed qt6-swizzin || return 0
+    ! _qt_of_debian && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' qt6-swizzin)" ge "$qt_swizzin_version" &&
+        dpkg --compare-versions "$(dpkg-query -W -f='${Version}' zlib-ng 2> /dev/null)" ge "$zlib_ng_version"
+}
+
 # install_qt: installs Debian's Qt, or qt6-swizzin where that one is too old
 function install_qt() {
-    local packages=(qt6-base-dev qt6-tools-dev qt6-l10n-tools qt6-tools-dev-tools qt6-base-private-dev)
-    if dpkg --compare-versions "$(get_candidate_version "${packages[0]}")" ge "$qt_minimum_version"; then
-        apt_install --no-recommends "${packages[@]}"
+    if _qt_of_debian; then
+        apt_install --no-recommends qt6-base-dev qt6-tools-dev qt6-l10n-tools qt6-tools-dev-tools qt6-base-private-dev
         # no longer needed once the server was upgraded to a newer Debian
         dpkg -r qt6-swizzin > /dev/null 2>&1
     else
@@ -66,7 +77,8 @@ function _qbittorrent_crossbuild() {
 # _cmake_build <name> <temp folder> <cmake option>...: configures, builds and installs the source in the current folder. Exits
 # on failure
 function _cmake_build() {
-    local name=$1 tmp=$2
+    # qt6-swizzin is in /opt/local: cmake looks for Qt beside the folders of PATH
+    local name=$1 tmp=$2 PATH=/opt/local/bin:$PATH
     shift 2
     # shellcheck disable=SC2154 # build_jobs is set by build_prepare (sources/functions/utils)
     { cmake -Wno-dev -Wno-deprecated -G Ninja -B build -D CMAKE_CXX_STANDARD="${stdcver//[^0-9]/}" \
@@ -100,7 +112,7 @@ function build_libtorrent_qbittorrent() {
 function build_qbittorrent() {
     VERSION=$qbittorrent_version
     OS_DEPS=(libdouble-conversion3 libdouble-conversion-dev libmd4c0 libmd4c-dev libmd4c-html0 libmd4c-html0-dev)
-    LIST=(build-essential pkg-config git zlib1g-dev libssl-dev libgeoip-dev python3 'libstdc++-*-dev' libicu-dev libiconv-hook-dev)
+    LIST=(build-essential pkg-config git zlib1g-dev libssl-dev python3 'libstdc++-*-dev' libicu-dev)
     apt_install --no-recommends "${LIST[@]}" "${OS_DEPS[@]}"
     install_qt
     { qbittorrent_tmp=$(build_mktemp) && mkdir "$qbittorrent_tmp/src"; } || {
@@ -137,6 +149,14 @@ function build_qbittorrent() {
     cd /tmp || exit 1
     rm -rf "$qbittorrent_tmp"
     echo_progress_done "qBittorrent installed"
+}
+
+# qbittorrent_current: true when qBittorrent $qbittorrent_version is installed and runs, built with the pinned libtorrent of its
+# branch, with nothing to build (LIBTORRENT_REBUILD=yes). Needs sources/functions/libtorrent and build
+function qbittorrent_current() {
+    libtorrent_set_branch
+    [[ ${LIBTORRENT_REBUILD,,} != yes ]] && build_installed qbittorrent-nox "$qbittorrent_version" /usr/bin/qbittorrent-nox && _qt_current &&
+        libtorrent_is_pinned "$(strings /usr/bin/qbittorrent-nox | grep -m1 -oP 'libtorrent/\K\d+(\.\d+){3}')"
 }
 
 # qbittorrent_build: builds and installs qBittorrent $qbittorrent_version, and its libtorrent unless the installed build is

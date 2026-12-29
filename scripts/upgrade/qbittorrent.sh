@@ -12,9 +12,14 @@
 #shellcheck source=sources/functions/build
 . /etc/swizzin/sources/functions/build
 
+unit=qbittorrent@$(_get_master_username)
+if qbittorrent_current; then
+    echo_info "qBittorrent ${qbittorrent_version} is already installed, it is not built again (LIBTORRENT_REBUILD=yes does it)"
+    if unit_stale "$unit" /usr/bin/qbittorrent-nox; then restart_checked qBittorrent "$unit" || exit 1; fi
+    exit 0
+fi
 qbittorrent_build
 # restarted below: also one started during the build
-unit=qbittorrent@$(_get_master_username)
 running=()
 if unit_wanted "$unit"; then running=("$unit"); fi
 restart_checked qBittorrent "${running[@]}" || exit 1

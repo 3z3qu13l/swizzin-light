@@ -20,9 +20,19 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 - ruTorrent's nginx config always goes to the user's own PHP and rTorrent.
 - Jellyfin's nginx config includes `snippets/proxy-app.conf` like the other apps: Jellyfin gets the address the browser asked for as `Host`, and uploads have no size limit.
 - Jellyfin's admin has a password of its own, made by the install and kept in `/root/.jellyfin.info`, no longer the user's, which opens SSH and sudo: the login of Jellyfin is open to the Internet. `box chpasswd` does not change it. A Jellyfin already installed keeps its login, without that file: if it is still the user's password, change it in Jellyfin's settings.
+- `box upgrade rtorrent` and `box upgrade qbittorrent` end at once when the version swizzin builds is installed and runs. `RTORRENT_REBUILD=yes` and `LIBTORRENT_REBUILD=yes` build it again, as a patch of yours in `/root` does for rTorrent.
+- Passwords cannot start or end with a space: FileBrowser Quantum refused them, and kept the old one.
+- `box install letsencrypt` stops on a value of `LE_DEFAULTCONF`, `LE_BOOL_CF` or `LE_CF_ZONEEXISTS` other than yes and no, which it read as no.
+- ruTorrent keeps its own `conf/config.php`, and swizzin's settings are in `conf/config.local.php`: nine settings of the recent versions were missing. Yours go in `conf/users/<user>/config.php`, but `$enabledOrigins` and `$profilePath`, which ruTorrent uses sooner, in `conf/config.php`. `box update` changes over; a `config.php` you had edited stays, until a release of ruTorrent changes it.
 
 ### Fixed
 
+- fail2ban closes the ports SSH and FTP listen on, no longer 22 and 21 whatever their config, and never one of SSH's to those who guess a site password when it has several. Run `box update` after a change of port: `box test nginx` and `box test vsftpd` say so.
+- The configs of nginx, fail2ban, ruTorrent's PHP and the local firewall are replaced whole: a full disk leaves the former ones.
+- The club-QuickBox theme is made aside, then put in place, at its install and at each update: a download that was cut stayed there as it was.
+- `box test` checks that your password opens FileBrowser Quantum, and follows Jellyfin and vsftpd to the port of their settings. After a change of qBittorrent's port, it says to run `box upgrade nginx`, no longer `box update`, which did not repair it.
+- qBittorrent builds on Debian 12 again: the build did not find `qt6-swizzin`.
+- `/root/dist` keeps the installed build and the one before it only, and `box remove rtorrent` deletes rTorrent's.
 - A `box` interrupted by Ctrl-C or a lost session keeps the lock until what it started ends: two could work on the same app at once. `rtx` and `uninstall` run by hand take it too.
 - `box update` rewrites the services of rTorrent, qBittorrent and FileBrowser Quantum when they changed, and puts the former one back when the new one does not stay up. It fetches before it touches local changes.
 - `box chpasswd` fails, and names them, when qBittorrent or FileBrowser Quantum keeps the old password.
@@ -51,6 +61,9 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 
 ### Removed
 
+- The copy of the club-QuickBox theme kept for a day GitHub does not provide it: ruTorrent then installs without it, and `box rtx install-theme club-QuickBox` adds it.
+- The `debug` command: `box logs <app> -f`.
+- The packages php-xmlrpc, php-bcmath and ccze, which nothing uses. They stay on a server that has them.
 - The other 60 apps, with `box adduser`, `box deluser`, the disk quotas (`setdisk`) and one instance per user.
 - Ubuntu and arm64.
 - ruTorrent's public share links (`filemanager-share`): share with FileBrowser Quantum.

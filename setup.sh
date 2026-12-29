@@ -234,12 +234,8 @@ function _existing_master() {
 }
 _existing_master
 
-_os() {
-    if [ ! -d /install ]; then mkdir /install; fi
-    install -d -m 700 /root/logs
-}
-
 function _preparation() {
+    mkdir -p /install
     echo_info "Preparing system"
     apt_upgrade
 
@@ -353,8 +349,8 @@ function _post() {
 
     user=$(_get_master_username)
 
-    #shellcheck source=sources/functions/utils
-    . /etc/swizzin/sources/functions/utils
+    #shellcheck source=sources/functions/nginx
+    . /etc/swizzin/sources/functions/nginx
     ip=$(server_ip)
     # shellcheck disable=SC2016 # matches the literal line $PATH:...
     if ! grep -q -ow '^export PATH=$PATH:/usr/local/bin/swizzin$' ~/.bashrc; then
@@ -373,7 +369,7 @@ function _post() {
         echo_info "Seedbox can be accessed at https://${ip}"
         echo_info "The root address answers 403 forbidden: open each app at its own path$([[ -f /install/.swizdash.lock ]] && echo ', or swizdash below')"
         if [[ -f /install/.swizdash.lock ]]; then
-            echo_info "swizdash is at https://${ip}:$(grep -oP 'listen \K[0-9]+' /etc/nginx/sites-enabled/swizdash | head -1), log in with your swizzin password"
+            echo_info "swizdash is at https://${ip}:$(nginx_conf_port /etc/nginx/sites-enabled/swizdash), log in with your swizzin password"
         fi
     fi
 
@@ -407,7 +403,6 @@ _run_post() {
     fi
 }
 
-_os
 _preparation
 ## If install is attended, do the nice intro
 if [[ $unattend != "true" ]]; then

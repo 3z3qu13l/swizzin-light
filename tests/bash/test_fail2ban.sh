@@ -74,4 +74,15 @@ jails=" "
 check "a jail that does not run: read again, then checked" "-i reload -i" "$(written)"
 rm -f /etc/fail2ban/jail.d/test.conf
 
+# the ports sshd listens on: one in a ListenAddress is in no "port" line
+sshd() { printf '%s\n' "port 22" "listenaddress [::]:2222" "listenaddress 0.0.0.0:2222" "listenaddress 192.0.2.1:15000"; }
+check "every port of SSH, once" "2222 15000" "$(ssh_ports | paste -sd ' ')"
+check "22 when sshd does not say" 22 "$(sshd() { return 1; } && ssh_ports)"
+export -f sshd
+bash /etc/swizzin/scripts/update/11-fail2ban.sh >/dev/null 2>&1
+check "the ones it listens on else, over IPv6 too" "port = 2222,15000 port = %(sshd/port)s" "$(grep '^port' "$f2b_sshd_jail" | paste -sd ' ')"
+check_rc "box test takes them" 0 f2b_jail_has_ports "$f2b_sshd_jail" 2222 15000
+check_rc "not another one, moved since" 1 f2b_jail_has_ports "$f2b_sshd_jail" 2222 222
+rm -f "$f2b_sshd_jail"
+
 exit "$fails"

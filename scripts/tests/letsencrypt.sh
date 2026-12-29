@@ -8,7 +8,7 @@
 #shellcheck source=sources/functions/letsencrypt
 . /etc/swizzin/sources/functions/letsencrypt
 
-main=$(grep -m1 -oP '^\s*ssl_certificate\s+\K[^;]+' /etc/nginx/sites-enabled/default 2> /dev/null)
+main=$(nginx_main_setting ssl_certificate)
 [[ $main == /etc/nginx/ssl/*/fullchain.pem ]] || main=
 hosts=()
 for cert in /etc/nginx/ssl/*/fullchain.pem; do

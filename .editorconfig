@@ -28,8 +28,3 @@ shell_variant      = bash
 switch_case_indent = true
 # -sr
 space_redirects    = true
-
-# third-party copies stay byte for byte (sources/vendor/README.md)
-[sources/vendor/**]
-trim_trailing_whitespace = unset
-insert_final_newline = unset

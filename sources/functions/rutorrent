@@ -21,7 +21,7 @@ function rutorrent_install() {
         exit 1
     fi
     # php-sqlite3: the geoip plugin keeps the comments users write on peers in an SQLite file
-    apt_install sox p7zip-full zip unzip php-bcmath php-sqlite3
+    apt_install sox p7zip-full zip unzip php-sqlite3
 
     mkdir -p /srv
     # closed by a box remove that could not move the settings out of it
@@ -42,8 +42,6 @@ function rutorrent_install() {
         rm -rf /srv/rutorrent/plugins/_cloudflare
         rm -rf /srv/rutorrent/plugins/dump
         rm -rf /srv/rutorrent/plugins/extratio
-        rm -rf /srv/rutorrent/plugins/rpc
-        rm -rf /srv/rutorrent/conf/config.php
         echo_progress_done "ruTorrent cloned"
     fi
     _rutorrent_take_back || exit 1
@@ -72,7 +70,7 @@ function rutorrent_install() {
 
     echo_progress_done "Plugins downloaded"
 
-    rutorrent_config_php > /srv/rutorrent/conf/config.php
+    rutorrent_config || exit 1
 }
 
 # _rutorrent_profiles_move <from> <to>: moves the profiles folder, in place of what <to> holds, and makes it root's until
@@ -107,95 +105,40 @@ function _rutorrent_take_back() {
     echo_info "ruTorrent uses its kept settings again"
 }
 
-# ruTorrent's main settings, as swizzin writes them
-function rutorrent_config_php() {
-    cat << 'RUC'
+# the sha256, without its spaces, of the conf/config.php swizzin used to write whole: ruTorrent's of an old version
+rutorrent_former_config=c7d02ecb1dedc9b4c8810e9fb232982f69c1520cbc2e797fbd87746802031352
+
+# _rutorrent_config: what swizzin sets in ruTorrent, whose conf/config.php reads this file last
+function _rutorrent_config() {
+    cat << 'EOF'
 <?php
-	// configuration parameters
+// Written by swizzin, again by box update: your settings go in conf/users/<user>/config.php, read after this file, but
+// $enabledOrigins and $profilePath, which ruTorrent uses before it: in conf/config.php
+$log_file = '/var/log/rutorrent/errors-' . posix_getpwuid(posix_geteuid())['name'] . '.log';
+$localHostedMode = true;
+$profileMask = 0770;
+$enableCSRFCheck = true;
+EOF
+}
 
-	// for snoopy client
-	$httpUserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/109.0.0.0 Safari/537.36';
-	$httpTimeOut = 30; // in seconds
-	$httpUseGzip = true;
-	$httpIP = null;				// IP string. Or null for any.
-	$httpProxy = array
-	(
-		'use' 	=> false,
-		'proto'	=> 'http',		// 'http' or 'https'
-		'host'	=> 'PROXY_HOST_HERE',
-		'port'	=> 3128
-	);
-
-	// for xmlrpc actions
-	$rpcTimeOut = 5; // in seconds
-	$rpcLogCalls = false;
-	$rpcLogFaults = true;
-
-	// for php
-	$phpUseGzip = false;
-	$phpGzipLevel = 2;
-
-	$schedule_rand = 10;			// rand for schedulers start, +0..X seconds
-
-	$do_diagnostic = true;			// Diagnose ruTorrent. Recommended to keep enabled, unless otherwise required.
-	$al_diagnostic = true;			// Diagnose auto-loader. Set to "false" to make composer plugins work.
-	
-	$log_file = '/var/log/rutorrent/errors-' . posix_getpwuid(posix_geteuid())['name'] . '.log';	// path to log file (comment or leave blank to disable logging)
-
-	$saveUploadedTorrents = true;		// Save uploaded torrents to profile/torrents directory or not
-	$overwriteUploadedTorrents = false;     // Overwrite existing uploaded torrents in profile/torrents directory or make unique name
-
-	//$topDirectory = '/';			// Upper available directory. Absolute path with trail slash.
-	$forbidUserSettings = false;
-
-	//$scgi_port = 5000;
-	//$scgi_host = "127.0.0.1";
-
-	// For web->rtorrent link through unix domain socket 
-	// (scgi_local in rtorrent conf file), change variables 
-	// above to something like this:
-	//
-	// $scgi_port = 0;
-	// $scgi_host = "unix:///tmp/rpc.socket";
-
-	$XMLRPCMountPoint = "/RPC2";		// DO NOT DELETE THIS LINE!!! DO NOT COMMENT THIS LINE!!!
-	
-	$throttleMaxSpeed = 327625*1024;	// DO NOT EDIT THIS LINE!!! DO NOT COMMENT THIS LINE!!!
-	// Can't be greater then 327625*1024 due to limitation in libtorrent ResourceManager::set_max_upload_unchoked function.
-
-	$pathToExternals = array(
-		"php" 	=> '',			// Something like /usr/bin/php. If empty, will be found in PATH.
-		"curl"	=> '',			// Something like /usr/bin/curl. If empty, will be found in PATH.
-		"gzip"	=> '',			// Something like /usr/bin/gzip. If empty, will be found in PATH.
-		"id"	=> '',			// Something like /usr/bin/id. If empty, will be found in PATH.
-		"stat"	=> '',			// Something like /usr/bin/stat. If empty, will be found in PATH.
-	);
-	
-	$localHostedMode = true; 		// Set to true if rTorrent is hosted on the SAME machine as ruTorrent
-	
-	$cachedPluginLoading = false;	// Set to true to enable rapid cached loading of ruTorrent plugins	
-                                    // Required to clear web browser cache when upgrading versions
-
-	$localhosts = array( 			// list of local interfaces
-		"127.0.0.1",
-		"localhost",
-	);
-
-	$profilePath = '../../share';		// Path to user profiles
-	$profileMask = 0770;			// Mask for files and directory creation in user profiles.
-						// Both Webserver and rtorrent users must have read-write access to it.
-						// For example, if Webserver and rtorrent users are in the same group then the value may be 0770.
-
-	$tempDirectory = null;			// Temp directory. Absolute path with trail slash. If null, then autodetect will be used.
-
-	$canUseXSendFile = false;		// If true then use X-Sendfile feature if it exist
-
-	$locale = "UTF8";
-
-	$enableCSRFCheck = true;		// If true then Origin and Referer will be checked
-	$enabledOrigins = array();		// List of enabled domains for CSRF check (only hostnames, without protocols, port etc.).
-					            	// If empty, then will retrieve domain from HTTP_HOST / HTTP_X_FORWARDED_HOST
-RUC
+# rutorrent_config: writes conf/config.local.php, and puts ruTorrent's own conf/config.php back in place of the former one of
+# swizzin, or when it is missing: no page works without it. One the admin changed stays, until a release of ruTorrent changes it
+# too (upgrade/rutorrent.sh). Fails, with a message, when it cannot
+function rutorrent_config() {
+    local conf=/srv/rutorrent/conf own written=()
+    write_if_changed "$conf/config.local.php" "$(_rutorrent_config)" || return 1
+    if [[ ! -s $conf/config.php || $(tr -d '[:space:]' < "$conf/config.php" | sha256sum) == "$rutorrent_former_config "* ]]; then
+        own=$(rutorrent_git show HEAD:conf/config.php 2>> "$log")
+        # before ruTorrent 5.3, it does not read config.local.php: the former one stays
+        if [[ $own == *config.local.php* ]]; then
+            write_if_changed "$conf/config.php" "$own" || return 1
+        elif [[ ! -s $conf/config.php ]]; then
+            echo_error "ruTorrent has no conf/config.php, and its version is too old to make one: box remove rutorrent, then box install rutorrent"
+            return 1
+        fi
+    fi
+    ((${#written[@]} == 0)) || rutorrent_php_restart
+    return 0
 }
 
 # What swizzin sets in the configuration of ruTorrent's own plugins
@@ -332,21 +275,15 @@ function _rutorrent_logrotate() {
 EOF
 }
 
-# _rutorrent_write <file> <content>: writes a file when it does not hold that, in the array written then
-function _rutorrent_write() {
-    [[ $(cat "$1" 2> /dev/null) != "$2" ]] || return 0
-    printf '%s\n' "$2" > "$1" && written+=("$1")
-}
-
 # rutorrent_php: ruTorrent's PHP, in the PHP version swizzin uses (php_service_version), started again when its files
 # changed. Fails, with a message, when it does not start
 function rutorrent_php() {
     local unit written=()
     unit=swizzin-rutorrent@$(_get_master_username)
-    _rutorrent_write "$rutorrent_php_conf" "$(_rutorrent_php_conf)"
-    _rutorrent_write "$rutorrent_logrotate" "$(_rutorrent_logrotate)"
-    _rutorrent_write "${rutorrent_unit}.socket" "$(_rutorrent_php_socket)"
-    _rutorrent_write "${rutorrent_unit}.service" "$(_rutorrent_php_service)"
+    write_if_changed "$rutorrent_php_conf" "$(_rutorrent_php_conf)"
+    write_if_changed "$rutorrent_logrotate" "$(_rutorrent_logrotate)"
+    write_if_changed "${rutorrent_unit}.socket" "$(_rutorrent_php_socket)"
+    write_if_changed "${rutorrent_unit}.service" "$(_rutorrent_php_service)"
     if ((${#written[@]})); then
         systemctl daemon-reload
         rutorrent_php_restart
@@ -528,11 +465,11 @@ function rutorrent_nginx_update() {
     nginx_reload || echo_warn "nginx did not reload (see $log): ruTorrent keeps its former config until systemctl reload nginx"
 }
 
-# rutorrent_setup: sets ruTorrent up for the master: its code root's, its PHP, nginx sent there, then what is theirs. Leaves
+# rutorrent_setup: sets ruTorrent up for the master: its code root's, its settings, its PHP, nginx sent there, then what is theirs. Leaves
 # alone what is right. Fails, with a message, when a step does
 function rutorrent_setup() {
     rutorrent_perms
-    rutorrent_php && rutorrent_nginx_update && _rutorrent_user_dirs
+    rutorrent_config && rutorrent_php && rutorrent_nginx_update && _rutorrent_user_dirs
 }
 
 # rutorrent_teardown: what box remove rutorrent takes away besides the settings, once rutorrent_keep_profiles did its part: its
@@ -549,29 +486,15 @@ function rutorrent_teardown() {
     rm -f /install/.rutorrent.lock
 }
 
-# The club-QuickBox repository: swizzin's fork, which carries fixes QuickBox's release lacks
+# The club-QuickBox theme: swizzin's fork, which carries fixes QuickBox's release lacks
 rutorrent_cqb_url=https://github.com/3z3qu13l/club-QuickBox.git
 
-# Clones club-QuickBox (the fork's main branch) into $1, which must not exist, readable by nginx whatever root's umask.
-function rutorrent_cqb_clone() {
-    git clone --depth 1 -b main "$rutorrent_cqb_url" "$1" >> "$log" 2>&1 &&
-        chmod -R u=rwX,go=rX "$1"
-}
-
-# Installs the club-QuickBox theme from GitHub, or from the copy kept in sources/vendor when GitHub cannot provide it
+# rutorrent_club_quickbox: installs the club-QuickBox theme (its main branch), in place of the one there. Fails, with a message,
+# that one left as it is
 function rutorrent_club_quickbox() {
-    local dest=/srv/rutorrent/plugins/theme/themes/club-QuickBox
-    if rutorrent_cqb_clone "$dest"; then
-        return 0
-    fi
-    rm -rf "$dest"
-    echo_warn "Could not download the club-QuickBox theme, installing the copy kept by swizzin"
-    cp -r /etc/swizzin/sources/vendor/club-QuickBox "$dest" || {
-        echo_error "The club-QuickBox theme could not be installed"
-        return 1
-    }
-    # box update makes sources/ readable by root only
-    chmod -R u=rwX,go=rX "$dest"
+    _rutorrent_put theme/themes/club-QuickBox git clone -q --depth 1 -b main "$rutorrent_cqb_url" && return 0
+    echo_error "Could not install the club-QuickBox theme (see $log). To retry: box rtx install-theme club-QuickBox"
+    return 1
 }
 
 # The plugins that are not ruTorrent's own: their repository, and the commit installed, whose files a change upstream cannot
@@ -593,26 +516,24 @@ function _rutorrent_plugin_id() {
 }
 
 # rutorrent_plugin_install <plugin>: puts one of these plugins in ruTorrent, in place of the one there, whose conf.php stays when
-# an admin changed it, and whose other changes are saved in /root. Prepared aside: a clone that is cut, or stays on another commit, is never served. Fails, with a message,
-# the one there left as it is
+# an admin changed it, and whose other changes are saved in /root. Fails, with a message, the one there left as it is
 function rutorrent_plugin_install() {
-    local plugin=$1 old=/srv/rutorrent/plugins/$1 changes=/root/rutorrent-$1.diff tmp rc=1
-    tmp=$(mktemp -d -p /srv) || return 1
-    tmp_cleanup_add "$tmp"
+    local plugin=$1 old=/srv/rutorrent/plugins/$1 changes=/root/rutorrent-$1.diff
     if [[ -d $old/.git ]] && ! git -C "$old" diff --quiet HEAD 2>> "$log"; then
         (umask 077 && git -C "$old" diff HEAD > "$changes") || return 1
         echo_info "What was changed in the ruTorrent plugin ${plugin}, by swizzin or by you, is in ${changes}"
     fi
-    if git clone -q "${rutorrent_plugin_repo[$plugin]}" "$tmp/p" >> "$log" 2>&1 &&
-        git -C "$tmp/p" checkout -q "${rutorrent_plugin_commit[$plugin]}" >> "$log" 2>&1 && _rutorrent_plugin_edit "$plugin" "$tmp/p" &&
-        { git -C "$old" diff --quiet HEAD -- conf.php > /dev/null 2>&1 || [[ ! -f $old/conf.php ]] || cp -p "$old/conf.php" "$tmp/p/"; } &&
-        _rutorrent_plugin_id "$plugin" > "$tmp/p/.swizzin-version" && _rutorrent_plugin_swap "$plugin" "$tmp/p"; then
-        rc=0
-    else
-        echo_error "Could not install the ruTorrent plugin ${plugin} (see $log). To retry: box rtx install-plugin ${plugin}"
-    fi
-    rm -rf "$tmp"
-    return "$rc"
+    _rutorrent_put "$plugin" _rutorrent_plugin_clone "$plugin" && return 0
+    echo_error "Could not install the ruTorrent plugin ${plugin} (see $log). To retry: box rtx install-plugin ${plugin}"
+    return 1
+}
+
+# _rutorrent_plugin_clone <plugin> <folder>: makes the folder, the plugin at its commit with swizzin's edits and the admin's conf.php
+function _rutorrent_plugin_clone() {
+    local old=/srv/rutorrent/plugins/$1
+    git clone -q "${rutorrent_plugin_repo[$1]}" "$2" && git -C "$2" checkout -q "${rutorrent_plugin_commit[$1]}" && _rutorrent_plugin_edit "$1" "$2" &&
+        { git -C "$old" diff --quiet HEAD -- conf.php > /dev/null 2>&1 || [[ ! -f $old/conf.php ]] || cp -p "$old/conf.php" "$2/"; } &&
+        _rutorrent_plugin_id "$1" > "$2/.swizzin-version"
 }
 
 # _rutorrent_plugin_edit <plugin> <folder>: swizzin's edits of a fresh clone. ratiocolor colours the ratio's text rather than its
@@ -682,10 +603,9 @@ GEO
 function rutorrent_geoip_setup() {
     local written=()
     # a copy outside /etc/swizzin, which can link under /root: the unit can then hide every home
-    _rutorrent_write "$RUTORRENT_GEOIP_BIN" "$(< /etc/swizzin/scripts/rutorrent-geoip)"
-    chmod 755 "$RUTORRENT_GEOIP_BIN"
-    _rutorrent_write "$rutorrent_geoip_unit.service" "$(_rutorrent_geoip_service)"
-    _rutorrent_write "$rutorrent_geoip_unit.timer" "$(_rutorrent_geoip_timer)"
+    write_if_changed "$RUTORRENT_GEOIP_BIN" "$(< /etc/swizzin/scripts/rutorrent-geoip)" 755
+    write_if_changed "$rutorrent_geoip_unit.service" "$(_rutorrent_geoip_service)"
+    write_if_changed "$rutorrent_geoip_unit.timer" "$(_rutorrent_geoip_timer)"
     if ((${#written[@]})); then
         systemctl daemon-reload
         systemctl enable -q "${rutorrent_geoip_unit##*/}.timer"
@@ -695,7 +615,8 @@ function rutorrent_geoip_setup() {
         systemctl restart "${rutorrent_geoip_unit##*/}.service" ||
             echo_warn "Could not download DB-IP's database: ruTorrent shows no countries until the next try, at the next box update or within a week"
     fi
-    [[ -d /srv/rutorrent/plugins/geoip-dbip ]] || _rutorrent_vendor_plugin geoip-dbip
+    [[ -d /srv/rutorrent/plugins/geoip-dbip ]] || _rutorrent_put geoip-dbip cp -r /etc/swizzin/sources/vendor/geoip-dbip ||
+        echo_error "Could not install ruTorrent's geoip-dbip plugin (see $log)"
 }
 
 # True when ruTorrent's geoip plugin is installed and reads swizzin's database, not one the admin set up
@@ -710,15 +631,28 @@ function rutorrent_geoip_remove() {
     rm -rf /var/lib/swizzin-geoip /srv/rutorrent/plugins/geoip-dbip
 }
 
-# Replaces plugin $1 with folder $2, prepared out of plugins/ (ruTorrent would load a half copied one), only
-# while plugins/ is root's: root never works in a folder another account could swap
-function _rutorrent_plugin_swap() {
+# _rutorrent_put <folder of plugins/> <command...>: puts there what the command makes in the new folder given to it as its last
+# argument, in place of what there is. Made out of plugins/: ruTorrent would load a half copied one, and what is cut is never
+# served. Fails, the one there left as it is
+function _rutorrent_put() {
+    local tmp rc=1
+    tmp=$(mktemp -d -p /srv) || return 1
+    tmp_cleanup_add "$tmp"
+    # box update makes sources/ readable by root only
+    "${@:2}" "$tmp/p" >> "$log" 2>&1 && chmod -R u=rwX,go=rX "$tmp/p" && _rutorrent_swap "$1" "$tmp/p" && rc=0
+    rm -rf "$tmp"
+    return "$rc"
+}
+
+# _rutorrent_swap <folder of plugins/> <new folder>: puts the new one in its place, only while plugins/ is root's: root never
+# works in a folder another account could swap
+function _rutorrent_swap() {
     local d=/srv/rutorrent/plugins/$1
     if [[ -L /srv/rutorrent/plugins || $(stat -c %U /srv/rutorrent/plugins 2> /dev/null) != root ]]; then
         echo_warn "/srv/rutorrent/plugins is not root's, $1 was not installed"
         return 1
     fi
-    # a Ctrl-C between the two would leave ruTorrent without the plugin
+    # a Ctrl-C between the two would leave ruTorrent without it
     (
         trap '' INT HUP TERM
         [[ ! -e $d ]] || mv "$d" "$2.old" || exit 1
@@ -726,23 +660,6 @@ function _rutorrent_plugin_swap() {
         mv "$2.old" "$d"
         exit 1
     )
-}
-
-# _rutorrent_vendor_plugin <plugin>: installs swizzin's copy of a plugin (sources/vendor/README.md) in place of the
-# installed one
-function _rutorrent_vendor_plugin() {
-    local tmp rc=0
-    tmp=$(mktemp -d -p /srv) || return 1
-    tmp_cleanup_add "$tmp"
-    # box update makes sources/ readable by root only
-    if cp -r "/etc/swizzin/sources/vendor/$1" "$tmp/p" && chmod -R u=rwX,go=rX "$tmp/p"; then
-        _rutorrent_plugin_swap "$1" "$tmp/p" || rc=1
-    else
-        echo_error "Could not install $1"
-        rc=1
-    fi
-    rm -rf "$tmp"
-    return "$rc"
 }
 
 # rutorrent_nginx_config: writes ruTorrent's conf when it is missing or needs it, or when box upgrade nginx writes every

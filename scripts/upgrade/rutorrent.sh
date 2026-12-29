@@ -11,14 +11,14 @@
 # What the server changed in the release is kept across the checkout: the plugins removed (by the install or
 # box rtx) stay removed, and each tracked file it changed (an admin's settings, swizzin's) is put back from
 # $saved, unless release $1 changed that file too: the release's is kept and the server's copy stays in
-# $saved. conf/config.php is always put back, swizzin's plugin settings always written again. Then the new
-# files become root's like the rest of the code. Without $1 (going back), everything is put back
+# $saved. swizzin's plugin settings are always written again. Then the new files become root's like the rest of the
+# code. Without $1 (going back), everything is put back
 function _rutorrent_after_checkout() {
     local new=$1 p f
     replaced=()
     for p in "${removed[@]}"; do rm -rf "/srv/rutorrent/$p"; done
     for f in "${changed[@]}"; do
-        if [[ -n $new && $f != conf/config.php ]] && ! rutorrent_git diff --quiet "$previous" "refs/tags/$new" -- "$f" 2>> "$log"; then
+        if [[ -n $new ]] && ! rutorrent_git diff --quiet "$previous" "refs/tags/$new" -- "$f" 2>> "$log"; then
             case $f in
                 plugins/create/conf.php | plugins/spectrogram/conf.php | plugins/geoip/conf.php) ;;
                 *) replaced+=("$f") ;;
