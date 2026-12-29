@@ -1,6 +1,6 @@
 # swizzin-light
 
-A seedbox for one person: a few apps, one user, Debian only. It is a reduced version of [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizzin), itself a fork of [swizzin/swizzin](https://github.com/swizzin/swizzin), under the same license ([GPL-3.0](LICENSE)).
+A seedbox for one person: a few apps, one user, Debian only. It is a reduced version of [swizzin](https://github.com/swizzin/swizzin), under the same license ([GPL-3.0](LICENSE)).
 
 ## What it installs
 
