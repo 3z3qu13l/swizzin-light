@@ -48,6 +48,8 @@ checked() (
 check "a password that is accepted" "Good pass" "$(checked "Good pass")"
 check "a weak one is refused" "" "$(checked weak)"
 check "unless cracklib is skipped" weak "$(checked weak true)"
+# shellcheck disable=SC2030,SC2031,SC2034 # read by password_check
+check "which says so, for a weak one only" "1 0" "$(user=master1 pass=weak SKIPCRACKLIB=true && password_check | grep -c 'weak (it is too short)') $(user=master1 pass=Good SKIPCRACKLIB=true && password_check | grep -c weak)"
 check "a colon is refused all the same" "" "$(checked "a:b" true)"
 check "a space at an end too, not in the middle" "- - - in side" "$(printf '%s ' "$(checked " a" true)-" "$(checked "a " true)-" "$(checked $'a\t' true)-")$(checked "in side" true)"
 check "none, and nobody to ask" "" "$(checked "")"
