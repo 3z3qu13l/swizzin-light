@@ -1,5 +1,5 @@
 #!/bin/bash
-# vsftpd helpers: the fail2ban jail of its wrong passwords
+# vsftpd helpers: the fail2ban jail of its wrong passwords, and its guest
 
 #shellcheck source=sources/functions/fail2ban
 . /etc/swizzin/sources/functions/fail2ban
@@ -21,4 +21,251 @@ maxretry = 5
 findtime = 10m
 bantime = 1h
 ignoreself = true" vsftpd
+}
+
+# The FTP guest (box ftp-guest): an account that reads the download folders of rTorrent and qBittorrent over FTP, may add files
+# to a folder of its own (--uploadAllowed), and nothing else. It has no system password, so no SSH: vsftpd alone checks its own (pam_pwdfile), and locks it in $vsftpd_guest_root,
+# where only vsftpd sees the folders. All in options of vsftpd's unit, which win over vsftpd.conf
+vsftpd_guest=ftpguest
+vsftpd_guest_info=/root/.ftpguest.info
+# there as long as something of the guest is
+vsftpd_guest_dir=/etc/vsftpd-guest
+vsftpd_guest_pam=/etc/pam.d/vsftpd-guest
+vsftpd_guest_dropin=/etc/systemd/system/vsftpd.service.d/swizzin-guest.conf
+vsftpd_guest_root=/run/vsftpd/guest
+# in the user's ~/torrents
+vsftpd_guest_uploads=guest-uploads
+# its transient timer ends the sessions open when the access does
+vsftpd_guest_unit=swizzin-ftp-guest
+
+# vsftpd_guest_password <password>: sets the guest's password, and ends its open sessions
+function vsftpd_guest_password() {
+    _htpasswd_set "$vsftpd_guest_dir/passwd" "$vsftpd_guest" <<< "$1" && _write_info "$vsftpd_guest" "$1" "$vsftpd_guest_info" || return 1
+    # -KILL: they ignore SIGTERM (each is the first process of a PID namespace)
+    pkill -KILL -u "$vsftpd_guest"
+    return 0
+}
+
+# vsftpd_guest_end: prints when the guest's access ends, in seconds since 1970. Fails for one without a limit
+function vsftpd_guest_end() {
+    local day
+    # the system counts in days, UTC
+    day=$(getent shadow "$vsftpd_guest" | cut -d: -f8)
+    [[ -n $day ]] && echo $((day * 86400))
+}
+
+# vsftpd_guest_expired: true once the guest's access has ended
+function vsftpd_guest_expired() {
+    local end
+    end=$(vsftpd_guest_end) && (($(date +%s) >= end))
+}
+
+# vsftpd_guest_uploading: true for a guest made with --uploadAllowed
+function vsftpd_guest_uploading() {
+    grep -qsx write_enable=YES "$vsftpd_guest_dir/users/$vsftpd_guest"
+}
+
+# vsftpd_guest_clash: prints the settings of vsftpd.conf, and the start command of the admin's, that the guest's options would
+# replace for the user's own login too. Fails without one
+function vsftpd_guest_clash() {
+    {
+        grep -E '^[[:space:]]*(chroot_|user_config_dir=|pam_service_name=)' /etc/vsftpd.conf | grep -vx 'pam_service_name=vsftpd'
+        systemctl cat vsftpd 2> /dev/null | grep '^ExecStart=.' | grep -vxF 'ExecStart=/usr/sbin/vsftpd /etc/vsftpd.conf' | grep -vF "$vsftpd_guest_dir/"
+    } | grep .
+}
+
+# _vsftpd_guest_folders: prints those of the guest's folders that exist
+function _vsftpd_guest_folders() {
+    local f
+    for f in rtorrent qbittorrent; do
+        [[ ! -d /home/$(_get_master_username)/torrents/$f ]] || echo "$f"
+    done
+}
+
+# _vsftpd_guest_curl <path> [<curl option>...]: a request of the guest's; its login goes on stdin
+function _vsftpd_guest_curl() {
+    local port
+    port=$(sed -n 's/^listen_port=//p' /etc/vsftpd.conf | tail -n 1)
+    # -k: this only talks to this server, whose certificate may be self-signed
+    printf 'user = "%s"' "$(_curl_quote "$(cat "$vsftpd_guest_info")")" |
+        curl -sk --ssl-reqd --max-time 15 --retry 5 --retry-connrefused -o /dev/null -K - "${@:2}" "ftp://127.0.0.1:${port:-21}/$1"
+}
+
+# _vsftpd_guest_adds: true when the guest can add a file to its upload folder, and neither replace nor delete it, and the user can
+function _vsftpd_guest_adds() {
+    local master dir rc test=$vsftpd_guest_uploads/.swizzin-test
+    master=$(_get_master_username)
+    dir=/home/$master/torrents
+    # not a link: unlike the downloads, nothing puts this one on another disk
+    [[ $(stat -c '%U %F' "$dir/$vsftpd_guest_uploads" 2> /dev/null) == "$master directory" ]] || return 1
+    # one an interrupted check left, or a folder the guest made
+    _as_user "$master" rm -rf "$dir/$test"
+    # 25: the upload is refused. 21: the command is
+    _vsftpd_guest_curl "$test" -T /dev/null &&
+        {
+            _vsftpd_guest_curl "$test" -T /dev/null
+            (($? == 25))
+        } &&
+        {
+            _vsftpd_guest_curl "" -Q "DELE $test"
+            (($? == 21))
+        }
+    rc=$?
+    _as_user "$master" rm -rf "$dir/$test" && return "$rc"
+}
+
+# vsftpd_guest_locked: true when the guest opens its folders, writes in none but its own, and reaches nothing above them; once
+# its access has ended, when it is refused. The folders are the user's: systemd follows a link an app of theirs would have put
+# there, to a folder of root's
+function vsftpd_guest_locked() {
+    local f master
+    if vsftpd_guest_expired; then
+        _vsftpd_guest_curl ""
+        # 67: the login is refused
+        (($? == 67))
+        return
+    fi
+    if vsftpd_guest_uploading; then _vsftpd_guest_adds || return 1; fi
+    master=$(_get_master_username)
+    for f in $(_vsftpd_guest_folders); do
+        [[ $(stat -L -c %U "/home/$master/torrents/$f") == "$master" ]] || return 1
+        _vsftpd_guest_curl "$f/" || return 1
+        _vsftpd_guest_curl "$f/.swizzin-test" -T /dev/null
+        # 25: the upload is refused
+        (($? == 25)) || return 1
+    done
+    _vsftpd_guest_curl %2Fetc/passwd
+    # 9 and 78: the folder or the file is refused
+    [[ $? =~ ^(9|78)$ ]]
+}
+
+# vsftpd_guest_add [<days>] [<uploads: 1>]: makes the guest, with a random password the first time, and takes it away again when
+# it is not locked in. Its access ends after <days> (none: no limit), at the end of the day in UTC. Run again, it shows a folder
+# made since, and keeps the limit and the uploads it is not given
+function vsftpd_guest_add() {
+    local master home clash uploads end settings days=$1 upload=$2
+    master=$(_get_master_username)
+    uploads=/home/$master/torrents/$vsftpd_guest_uploads
+    if ! systemctl -q is-active vsftpd; then
+        echo_error "vsftpd does not run: start it first (systemctl start vsftpd)"
+        exit 1
+    fi
+    if clash=$(vsftpd_guest_clash); then
+        echo_error "The FTP guest would replace these settings of vsftpd, for your own login too: ${clash//$'\n'/, }. Remove them first"
+        exit 1
+    fi
+    if [[ -z $(_vsftpd_guest_folders) ]]; then
+        echo_error "Neither ~/torrents/rtorrent nor ~/torrents/qbittorrent exists: install rtorrent or qbittorrent first"
+        exit 1
+    fi
+    home=$(getent passwd "$vsftpd_guest" | cut -d: -f6)
+    if [[ ${home:-$vsftpd_guest_root} != "$vsftpd_guest_root" ]]; then
+        echo_error "The server already has an account ${vsftpd_guest}, which is not swizzin's"
+        exit 1
+    fi
+    if [[ -z $days ]] && vsftpd_guest_expired; then
+        echo_error "The access of the FTP guest has ended: open it again with --expiresInDays, or remove it first for one without a limit"
+        exit 1
+    fi
+    if vsftpd_guest_uploading; then upload=1; fi
+    # d:u:<user>: the files are the guest's, and the user reads, changes and deletes them
+    if [[ -n $upload ]] && ! { [[ ! -L $uploads ]] && _as_user "$master" mkdir -p -m 700 "$uploads" &&
+        _as_user "$master" setfacl -m "d:u:$master:rwx" "$uploads"; } >> "$log" 2>&1; then
+        echo_error "Could not make ${uploads}, or it is a link (see $log)"
+        exit 1
+    fi
+    apt_install libpam-pwdfile
+    mkdir -p "$vsftpd_guest_dir/users" "${vsftpd_guest_dropin%/*}"
+    # a list: vsftpd ignores chroot_local_user in the settings of one account
+    echo "$vsftpd_guest" > "$vsftpd_guest_dir/locked"
+    # these win over vsftpd.conf, later changes included: another folder, another account, connections to other servers (FXP)
+    settings=("local_root=$vsftpd_guest_root" port_promiscuous=NO pasv_promiscuous=NO)
+    if [[ -n $upload ]]; then
+        # guest_enable: vsftpd holds it to the anon_ settings, the only ones that part adding from replacing. Its data
+        # connections need TLS by a setting of their own then
+        settings+=(write_enable=YES guest_enable=YES "guest_username=$vsftpd_guest" virtual_use_local_privs=NO force_anon_data_ssl=YES
+            anon_upload_enable=YES anon_mkdir_write_enable=YES anon_other_write_enable=NO chown_uploads=NO
+            anon_world_readable_only=NO delete_failed_uploads=YES)
+    else
+        settings+=(write_enable=NO guest_enable=NO)
+    fi
+    printf '%s\n' "# Written by swizzin (box ftp-guest): the guest's own password, then the logins of vsftpd" \
+        "auth sufficient pam_pwdfile.so pwdfile=${vsftpd_guest_dir}/passwd" "@include vsftpd" > "$vsftpd_guest_pam"
+    # chroot_local_user=NO: with YES, the list names those who are not locked in
+    cat > "$vsftpd_guest_dropin" << EOF
+# Written by swizzin (box ftp-guest)
+[Service]
+# no-sandbox: Debian's own unit, which serves the user's whole home to them
+# keys-visible: as above; the guest is locked in the folders below
+ExecStart=
+ExecStart=/usr/sbin/vsftpd /etc/vsftpd.conf -opam_service_name=${vsftpd_guest_pam##*/} -ouser_config_dir=${vsftpd_guest_dir}/users -ochroot_local_user=NO -ochroot_list_enable=YES -ochroot_list_file=${vsftpd_guest_dir}/locked
+# "-": the folder of an app that is not installed
+BindReadOnlyPaths=-/home/${master}/torrents/rtorrent:${vsftpd_guest_root}/rtorrent
+BindReadOnlyPaths=-/home/${master}/torrents/qbittorrent:${vsftpd_guest_root}/qbittorrent
+EOF
+    [[ -z $upload ]] || echo "BindPaths=-${uploads}:${vsftpd_guest_root}/${vsftpd_guest_uploads}" >> "$vsftpd_guest_dropin"
+    if { [[ -n $home ]] || useradd --system --no-create-home --home-dir "$vsftpd_guest_root" --shell /usr/sbin/nologin "$vsftpd_guest"; } >> "$log" 2>&1 &&
+        # without them, the guest has the rights of the user's own login
+        printf '%s\n' "${settings[@]}" > "$vsftpd_guest_dir/users/$vsftpd_guest" &&
+        # one more: the day under way does not count
+        { [[ -z $days ]] || chage -E $(($(date +%s) / 86400 + days + 1)) "$vsftpd_guest"; } >> "$log" 2>&1 &&
+        { [[ -z $upload ]] || _as_user "$master" setfacl -m "u:$vsftpd_guest:rwx" "$uploads"; } >> "$log" 2>&1 &&
+        _vsftpd_guest_timer &&
+        # it counts the restarts, and refuses one after a few in a row
+        { systemctl reset-failed vsftpd 2> /dev/null || :; } &&
+        { [[ -s $vsftpd_guest_info && -s $vsftpd_guest_dir/passwd ]] || vsftpd_guest_password "$(_random_password)"; } &&
+        systemctl restart vsftpd >> "$log" 2>&1 && vsftpd_guest_locked; then
+        return 0
+    fi
+    vsftpd_guest_remove
+    echo_error "The FTP guest could not open its folders, or was not locked in them: it is removed (see $log and journalctl -u vsftpd)"
+    exit 1
+}
+
+# _vsftpd_guest_timer: has the sessions still open when the access ends cut: the login alone is refused then. A line of vsftpd's
+# unit sets the timer, at each start: it does not outlive a reboot. --collect: pkill fails without a session, and systemd would
+# keep the failed unit, and refuse the next timer
+function _vsftpd_guest_timer() {
+    local end
+    systemctl stop "$vsftpd_guest_unit.timer" 2> /dev/null
+    if end=$(vsftpd_guest_end); then
+        echo "ExecStartPost=-+/usr/bin/systemd-run -q --collect --unit=${vsftpd_guest_unit} --on-calendar=@${end} /usr/bin/pkill -KILL -u ${vsftpd_guest}" >> "$vsftpd_guest_dropin"
+    fi
+    systemctl daemon-reload
+}
+
+# _vsftpd_guest_uploads_drop: leaves the files the guest sent to the user, wherever they moved them in their home, and closes
+# the upload folder to the guest. An empty one goes
+function _vsftpd_guest_uploads_drop() {
+    local master dir
+    master=$(_get_master_username)
+    dir=/home/$master/torrents/$vsftpd_guest_uploads
+    # its uid is the next system account's. ~/torrents may be another disk
+    find "/home/$master/" "/home/$master/torrents/" -xdev -user "$vsftpd_guest" -execdir chown -h "$master:" {} + 2>> "$log"
+    [[ -d $dir ]] || return 0
+    _as_user "$master" setfacl -x "u:$vsftpd_guest" "$dir" >> "$log" 2>&1
+    _as_user "$master" rmdir --ignore-fail-on-non-empty "$dir" >> "$log" 2>&1
+}
+
+# vsftpd_guest_remove: deletes the guest, its password and its settings, and ends its sessions. The files it sent stay, the
+# user's. Does nothing without a guest. In this order: vsftpd refuses every login once a file its options name is gone
+function vsftpd_guest_remove() {
+    [[ -d $vsftpd_guest_dir ]] || return 0
+    systemctl stop "$vsftpd_guest_unit.timer" 2> /dev/null
+    rm -f "$vsftpd_guest_dropin"
+    rmdir /etc/systemd/system/vsftpd.service.d 2> /dev/null
+    systemctl daemon-reload
+    if unit_wanted vsftpd; then
+        systemctl reset-failed vsftpd 2> /dev/null
+        systemctl restart vsftpd >> "$log" 2>&1 || echo_warn "vsftpd does not start again (journalctl -u vsftpd)"
+    fi
+    if [[ $(getent passwd "$vsftpd_guest" | cut -d: -f6) == "$vsftpd_guest_root" ]]; then
+        pkill -KILL -u "$vsftpd_guest"
+        if vsftpd_guest_uploading; then _vsftpd_guest_uploads_drop; fi
+        userdel "$vsftpd_guest" >> "$log" 2>&1
+    fi
+    rm -f "$vsftpd_guest_pam" "$vsftpd_guest_info"
+    # another service of the admin's may use it
+    grep -rqsF pam_pwdfile /etc/pam.d || apt_remove_installed libpam-pwdfile
+    rm -rf /etc/vsftpd-guest
 }

@@ -33,7 +33,7 @@ _command_complete() {
 
     case ${COMP_CWORD} in
         1)
-            mapfile -t COMPREPLY < <(compgen -W "install remove chpasswd fix-downloads media-access update upgrade test logs status rtx list uninstall help" -- "${cur}")
+            mapfile -t COMPREPLY < <(compgen -W "install remove chpasswd fix-downloads media-access ftp-guest update upgrade test logs status rtx list uninstall help" -- "${cur}")
             ;;
         *)
             case ${sub_cmd} in
@@ -51,6 +51,13 @@ _command_complete() {
                     ;;
                 test)
                     mapfile -t COMPREPLY < <(compgen -W "$(_box_installed)" -- "${cur}")
+                    ;;
+                ftp-guest)
+                    if ((COMP_CWORD == 2)); then
+                        mapfile -t COMPREPLY < <(compgen -W "add remove passwd" -- "${cur}")
+                    elif [[ ${COMP_WORDS[2]} == add ]]; then
+                        mapfile -t COMPREPLY < <(compgen -W "--expiresInDays --uploadAllowed" -- "${cur}")
+                    fi
                     ;;
                 logs)
                     if ((COMP_CWORD == 2)); then
