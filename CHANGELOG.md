@@ -29,6 +29,7 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 
 ### Fixed
 
+- The apps that run under your account can no longer write `~/.pam_environment`, which SSH reads at each login on Debian 12. `box update` restarts them once.
 - An install of ruTorrent that a power cut stopped during its download starts it again: the next one took what was there for ruTorrent, and said it was installed.
 - `box upgrade rutorrent` checks that the files you changed are put back, and keeps its copy of them when one is not: it deleted it all the same. A copy left by an earlier upgrade is no longer written over.
 - The help links go to swizzin-light's wiki, no longer to the docs of swizzin, which describe other apps and settings.

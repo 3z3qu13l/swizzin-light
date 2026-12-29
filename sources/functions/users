@@ -301,8 +301,9 @@ function _home_private() {
 }
 export -f _home_private
 
-# What the user's login reads (bash, its completion, their systemd): files, then folders. Closed to the apps by unit_hide_keys
-export home_startup_files=".bashrc .profile .bash_aliases .bash_logout .bash_completion .config/bash_completion"
+# What the user's login reads (bash, its completion, their systemd, and .pam_environment, which sshd reads on Debian 12): files,
+# then folders. Closed to the apps by unit_hide_keys
+export home_startup_files=".pam_environment .bashrc .profile .bash_aliases .bash_logout .bash_completion .config/bash_completion"
 export home_startup_dirs="bin .local/bin .local/share/bash-completion .local/share/dbus-1 .local/share/systemd .local/share/user-tmpfiles.d .config/autostart .config/environment.d .config/systemd .config/user-tmpfiles.d"
 
 # _home_startup <user>: makes those that are missing: an app could make them otherwise. .bash_profile and .inputrc do what bash

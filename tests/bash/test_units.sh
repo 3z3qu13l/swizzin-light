@@ -33,7 +33,7 @@ for app in rtorrent qbittorrent filebrowserquantum; do
     # shellcheck source=/dev/null
     text=$(. "/etc/swizzin/sources/functions/$app" && "${app}_unit")
     check "$app: its sandbox, its keys hidden, what a login reads closed, no way through /proc, its stop" "1 1 1 1 1" \
-        "$(grep -c '^ProtectSystem=full$' <<<"$text") $(grep -c '^InaccessiblePaths=.*ssh' <<<"$text") $(grep -c '^ReadOnlyPaths=.*/\.bash_profile .*/\.config/systemd ' <<<"$text") $(grep -c '^PrivateUsers=yes$' <<<"$text") $(grep -c '^TimeoutStopSec=' <<<"$text")"
+        "$(grep -c '^ProtectSystem=full$' <<<"$text") $(grep -c '^InaccessiblePaths=.*ssh' <<<"$text") $(grep -c '^ReadOnlyPaths=.*/\.bash_profile .*/\.pam_environment .*/\.config/systemd ' <<<"$text") $(grep -c '^PrivateUsers=yes$' <<<"$text") $(grep -c '^TimeoutStopSec=' <<<"$text")"
 done
 rm -f "$file"
 
