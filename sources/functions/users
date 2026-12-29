@@ -70,7 +70,7 @@ function _read_password() {
         answer=$(whiptail --passwordbox "$1" 9 40 3>&1 1>&2 2>&3) || exit 1
     else
         echo_query "$1" "hidden"
-        # IFS=: the spaces around a password are part of it
+        # IFS=: a space around the password would be dropped, not refused (password_check)
         IFS= read -rs answer
         echo
     fi
@@ -133,6 +133,11 @@ function password_check() {
                     continue
                 fi
             fi
+        fi
+        # some apps drop it (FileBrowser Quantum), then refuse the password
+        if [[ $pass == [[:space:]]* || $pass == *[[:space:]] ]]; then
+            _password_refused "Passwords cannot start or end with a space."
+            continue
         fi
         # stored as user:password
         if [[ $pass == *:* ]]; then

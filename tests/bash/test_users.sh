@@ -49,6 +49,7 @@ check "a password that is accepted" "Good pass" "$(checked "Good pass")"
 check "a weak one is refused" "" "$(checked weak)"
 check "unless cracklib is skipped" weak "$(checked weak true)"
 check "a colon is refused all the same" "" "$(checked "a:b" true)"
+check "a space at an end too, not in the middle" "- - - in side" "$(printf '%s ' "$(checked " a" true)-" "$(checked "a " true)-" "$(checked $'a\t' true)-")$(checked "in side" true)"
 check "none, and nobody to ask" "" "$(checked "")"
 
 home=/home/user1
