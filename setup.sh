@@ -378,7 +378,7 @@ function _post() {
     else
         echo_info "You can now use the box command to manage swizzin features, e.g. \`box install swizdash\`"
     fi
-    echo_docs getting-started/box-basics
+    echo_docs The-box-commands
     #
     # Run the bash_completion installer from the update folder
     bash /etc/swizzin/scripts/update/bash_completion.sh

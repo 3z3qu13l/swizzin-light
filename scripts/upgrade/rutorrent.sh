@@ -11,26 +11,35 @@
 # What the server changed in the release is kept across the checkout: the plugins removed (by the install or
 # box rtx) stay removed, and each tracked file it changed (an admin's settings, swizzin's) is put back from
 # $saved, unless release $1 changed that file too: the release's is kept and the server's copy stays in
-# $saved. swizzin's plugin settings are always written again. Then the new files become root's like the rest of the
-# code. Without $1 (going back), everything is put back
+# $saved, but when only swizzin had changed it: its plugin settings are always written again. Then the new files
+# become root's like the rest of the code. Without $1 (going back), everything is put back. Sets kept_copy when
+# $saved has a file ruTorrent has not
 function _rutorrent_after_checkout() {
-    local new=$1 p f
-    replaced=()
+    local new=$1 p f tmp replaced=() lost=()
+    kept_copy=
+    tmp=$(_rutorrent_tmp)
     for p in "${removed[@]}"; do rm -rf "/srv/rutorrent/$p"; done
     for f in "${changed[@]}"; do
         if [[ -n $new ]] && ! rutorrent_git diff --quiet "$previous" "refs/tags/$new" -- "$f" 2>> "$log"; then
-            case $f in
-                plugins/create/conf.php | plugins/spectrogram/conf.php | plugins/geoip/conf.php) ;;
-                *) replaced+=("$f") ;;
-            esac
+            # the former release's, with what swizzin sets in it
+            [[ -n $tmp ]] && mkdir -p "$tmp/former/${f%/*}" && rutorrent_git show "$previous:$f" > "$tmp/former/$f" 2>> "$log" &&
+                rutorrent_plugin_confs "$tmp/former" && tar -xOf "$saved" -- "$f" 2>> "$log" | cmp -s - "$tmp/former/$f" || replaced+=("$f")
             continue
         fi
-        tar -xOf "$saved" -- "$f" > "/srv/rutorrent/$f"
+        # beside, then renamed: on a full disk the release's file stays, whole
+        [[ -n $tmp ]] && tar -C "$tmp" -xf "$saved" -- "$f" 2>> "$log" && mv -fT "$tmp/$f" "/srv/rutorrent/$f" 2>> "$log" || lost+=("$f")
     done
+    rm -rf "$tmp"
     rutorrent_plugin_confs
     rutorrent_perms
     if ((${#replaced[@]})); then
         echo_warn "ruTorrent ${new} has a new version of these files you changed, which replaced yours: ${replaced[*]}. Your copies are in $saved"
+        kept_copy=1
+    fi
+    if ((${#lost[@]})); then
+        echo_error "Could not put back these files you changed in ruTorrent (full disk? see $log): ${lost[*]}. ruTorrent has its release's, your copies are in $saved"
+        kept_copy=1
+        rc=1
     fi
 }
 
@@ -40,7 +49,10 @@ function _rutorrent_go_back() {
     trap '' INT HUP TERM
     if rutorrent_git -c core.fsmonitor= checkout -q -f "$previous" >> "$log" 2>&1; then
         _rutorrent_after_checkout
-        rm -f "$saved"
+        if [[ -z $kept_copy ]]; then
+            rm -f "$saved"
+            echo_info "ruTorrent is back on its former release, with the files you changed"
+        fi
     else
         echo_error "ruTorrent is between two versions (see $log): reinstall it. The files you changed are in $saved"
     fi
@@ -58,6 +70,10 @@ function _rutorrent_upgrade_to() {
     readarray -t changed < <(rutorrent_git diff --name-only --diff-filter=MT HEAD -- . ':!share')
     # root's only: an admin's settings can hold logins
     saved=/root/rutorrent-$(rutorrent_git describe --tags --abbrev=0)-changed.tar
+    # never over the copy an earlier upgrade left: it may be the only one
+    [[ ! -e $saved ]] || saved=${saved%.tar}-$(date +%Y%m%d-%H%M%S).tar
+    # until ruTorrent changes, the copy is of no use
+    tmp_cleanup_add "$saved"
     # from a list: tar refuses an empty archive given no names
     if ! (umask 077 && printf '%s\n' "${changed[@]}" | grep . | tar -C /srv/rutorrent -cf "$saved" --verbatim-files-from -T -) >> "$log" 2>&1; then
         echo_warn "Could not save the files changed in ruTorrent, it stays as it is"
@@ -66,12 +82,12 @@ function _rutorrent_upgrade_to() {
 
     echo_progress_start "Upgrading ruTorrent to ${tag}"
     if ! rutorrent_git -c core.fsmonitor= fetch -q --depth 1 origin "refs/tags/${tag}:refs/tags/${tag}" >> "$log" 2>&1; then
-        rm -f "$saved"
         echo_warn "Could not download ruTorrent ${tag}, it stays as it is"
         return 1
     fi
     # a stop in between would leave the release's settings and its removed plugins back
     trap '' INT HUP TERM
+    tmp_cleanup_keep "$saved"
     if ! rutorrent_git -c core.fsmonitor= checkout -q -f "refs/tags/${tag}" >> "$log" 2>&1; then
         echo_warn "Could not switch ruTorrent to ${tag} (see $log), it goes back to the release it had"
         _rutorrent_go_back
@@ -82,6 +98,9 @@ function _rutorrent_upgrade_to() {
     echo_progress_done "ruTorrent ${tag} installed"
 }
 
+copies=(/root/rutorrent-*-changed*.tar)
+[[ ! -e ${copies[0]} ]] ||
+    echo_info "An earlier upgrade of ruTorrent left copies of files you changed: ${copies[*]}. Delete them once you have what you need"
 rc=0
 current=$(rutorrent_git describe --tags --abbrev=0 2> /dev/null)
 latest=$(github_latest_version Novik/ruTorrent)
@@ -112,7 +131,7 @@ if [[ -n $upgraded && -n $worked ]] && ! bash /etc/swizzin/scripts/tests/rutorre
     rc=1
 elif [[ -n $upgraded ]]; then
     [[ -n $worked ]] || echo_warn "ruTorrent ${latest} is not checked: its test failed before the upgrade too, as when rTorrent is stopped. Once it runs: box test rutorrent"
-    ((${#replaced[@]})) || rm -f "$saved"
+    [[ -n $kept_copy ]] || rm -f "$saved"
 fi
 ((rc == 0)) && echo_success "ruTorrent and its nginx config are up to date"
 exit "$rc"

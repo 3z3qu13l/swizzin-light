@@ -15,6 +15,7 @@ rutorrent_geoip_unit=/etc/systemd/system/swizzin-rutorrent-geoip
 # rutorrent_install: clones the latest ruTorrent release with its plugins and themes, and puts back the settings box remove
 # kept. Exits when it cannot
 function rutorrent_install() {
+    local release tmp
     # for the file manager's archives (scripts/update/10-dependencies.sh)
     if ! check_installed rar && [[ -z $(get_candidate_version rar) ]]; then
         echo_error "ruTorrent needs rar, from Debian's non-free component, which apt does not have: add non-free after main in /etc/apt, then run box install rutorrent again"
@@ -34,14 +35,14 @@ function rutorrent_install() {
             echo_error "Could not find the latest ruTorrent release"
             exit 1
         fi
-        git clone --recurse-submodules --depth 1 -b "${release}" https://github.com/Novik/ruTorrent.git /srv/rutorrent >> "$log" 2>&1 || {
-            echo_error "Failed to clone ruTorrent"
+        # beside its place, then renamed: a clone that a power cut stopped would pass for ruTorrent at the next install
+        tmp=$(_rutorrent_tmp) || exit 1
+        tmp_cleanup_add "$tmp"
+        if ! git clone --recurse-submodules --depth 1 -b "${release}" https://github.com/Novik/ruTorrent.git "$tmp/r" >> "$log" 2>&1 ||
+            ! rm -rf "$tmp"/r/plugins/{throttle,_cloudflare,dump,extratio} || ! sync -f "$tmp/r" || ! mv -T "$tmp/r" /srv/rutorrent; then
+            echo_error "Could not download ruTorrent (see $log)"
             exit 1
-        }
-        rm -rf /srv/rutorrent/plugins/throttle
-        rm -rf /srv/rutorrent/plugins/_cloudflare
-        rm -rf /srv/rutorrent/plugins/dump
-        rm -rf /srv/rutorrent/plugins/extratio
+        fi
         echo_progress_done "ruTorrent cloned"
     fi
     _rutorrent_take_back || exit 1
@@ -141,14 +142,16 @@ function rutorrent_config() {
     return 0
 }
 
-# What swizzin sets in the configuration of ruTorrent's own plugins
+# rutorrent_plugin_confs [<folder>]: what swizzin sets in the configuration of ruTorrent's own plugins, in /srv/rutorrent or in a
+# copy of these files
 function rutorrent_plugin_confs() {
-    [[ -f /srv/rutorrent/plugins/create/conf.php ]] &&
-        sed -i -e 's/useExternal = false;/useExternal = "mktorrent";/' -e "s|pathToCreatetorrent = ''|pathToCreatetorrent = '/usr/bin/mktorrent'|" /srv/rutorrent/plugins/create/conf.php
-    [[ -f /srv/rutorrent/plugins/spectrogram/conf.php ]] && sed -i "s/\$pathToExternals\['sox'\] = ''/\$pathToExternals\['sox'\] = '\/usr\/bin\/sox'/g" /srv/rutorrent/plugins/spectrogram/conf.php
+    local r=${1:-/srv/rutorrent}
+    [[ -f $r/plugins/create/conf.php ]] &&
+        sed -i -e 's/useExternal = false;/useExternal = "mktorrent";/' -e "s|pathToCreatetorrent = ''|pathToCreatetorrent = '/usr/bin/mktorrent'|" "$r/plugins/create/conf.php"
+    [[ -f $r/plugins/spectrogram/conf.php ]] && sed -i "s/\$pathToExternals\['sox'\] = ''/\$pathToExternals\['sox'\] = '\/usr\/bin\/sox'/g" "$r/plugins/spectrogram/conf.php"
     # a database the admin set up at ruTorrent's default path (MaxMind's geoipupdate writes it) is kept
-    [[ -f /srv/rutorrent/plugins/geoip/conf.php && ! -e /usr/share/GeoIP/GeoLite2-City.mmdb ]] &&
-        sed -i "s|^\$geoip2CityDb = '/usr/share/GeoIP/GeoLite2-City.mmdb';|\$geoip2CityDb = '$RUTORRENT_GEOIP_DB';|" /srv/rutorrent/plugins/geoip/conf.php
+    [[ -f $r/plugins/geoip/conf.php && ! -e /usr/share/GeoIP/GeoLite2-City.mmdb ]] &&
+        sed -i "s|^\$geoip2CityDb = '/usr/share/GeoIP/GeoLite2-City.mmdb';|\$geoip2CityDb = '$RUTORRENT_GEOIP_DB';|" "$r/plugins/geoip/conf.php"
     return 0
 }
 
@@ -631,12 +634,18 @@ function rutorrent_geoip_remove() {
     rm -rf /var/lib/swizzin-geoip /srv/rutorrent/plugins/geoip-dbip
 }
 
+# _rutorrent_tmp: prints a new folder, root's only, on the disk of ruTorrent, and deletes those left by a script that was killed
+function _rutorrent_tmp() {
+    find /srv -maxdepth 1 -type d -name '.swizzin-rutorrent.??????' -exec rm -rf {} +
+    mktemp -d /srv/.swizzin-rutorrent.XXXXXX
+}
+
 # _rutorrent_put <folder of plugins/> <command...>: puts there what the command makes in the new folder given to it as its last
 # argument, in place of what there is. Made out of plugins/: ruTorrent would load a half copied one, and what is cut is never
 # served. Fails, the one there left as it is
 function _rutorrent_put() {
     local tmp rc=1
-    tmp=$(mktemp -d -p /srv) || return 1
+    tmp=$(_rutorrent_tmp) || return 1
     tmp_cleanup_add "$tmp"
     # box update makes sources/ readable by root only
     "${@:2}" "$tmp/p" >> "$log" 2>&1 && chmod -R u=rwX,go=rX "$tmp/p" && _rutorrent_swap "$1" "$tmp/p" && rc=0

@@ -29,7 +29,7 @@
             "echo_docs",
             "docs"
         ],
-        "body": "echo_docs \"${1:basurl}\""
+        "body": "echo_docs \"${1:wiki page}\""
     },
     "Echo query": {
         "scope": "shellscript",

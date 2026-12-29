@@ -14,7 +14,7 @@ PR title and description in English, like commit messages, the title in commit f
 
 ## Contracts
 
-- swizdash (`3z3qu13l/swizzin-dashboard`) sources `sources/functions/users` for `_get_user_list` and `_get_user_password`, runs `box install|remove`, lists `scripts/{install,remove,upgrade}`, and knows the units `rtorrent@<user>` and `qbittorrent@<user>`.
+- swizdash (`3z3qu13l/swizzin-dashboard`) sources `sources/functions/users` for `_get_user_list` and `_get_user_password`, runs `box install|remove`, lists `scripts/{install,remove,upgrade}`, and knows the units `rtorrent@<user>` and `qbittorrent@<user>`. It starts nothing while a process of root's has `/usr/local/bin/swizzin/install/`, `remove/` or `upgrade/` in its command line: `box` runs these scripts by that path.
 - Paths and formats are swizzin's (`/etc/swizzin`, `/install/.<app>.lock`, `/root/.master.info`, the swizdb keys): keep them unless a change needs otherwise.
 
 ## Clean code

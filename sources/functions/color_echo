@@ -63,15 +63,13 @@ echo_info() {
 }
 export -f echo_info
 
-# Prints an echo which points to a link in the documentation
+# Prints the address of a page of swizzin-light's wiki
 # \
 # \
 # Parameters:
-# - `$1` = a URL suffix such as `applications/rtorrent`, or a full https:// URL
+# - `$1` = the page, as in its address, such as `The-box-commands`
 echo_docs() {
-    local url=$1
-    [[ $url == https://* ]] || url="https://swizzin.ltd/$1"
-    colorprint "${cyan}${bold}DOCS" "Further reference: ${url}" "${nc}${cyan}${italic}"
+    colorprint "${cyan}${bold}DOCS" "Further reference: https://github.com/3z3qu13l/swizzin-light/wiki/$1" "${nc}${cyan}${italic}"
 }
 export -f echo_docs
 
