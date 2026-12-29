@@ -34,6 +34,14 @@ function _jellyfin_login() {
             "$1/Users/AuthenticateByName"
 }
 
+# _jellyfin_password <user>: prints the password of Jellyfin's admin, made and kept in $jellyfin_info the first time: an
+# install that was cut goes on with it. Never the master's, which opens SSH and sudo: /jellyfin is open to the Internet, and a
+# hacked Jellyfin reads the passwords typed there
+function _jellyfin_password() {
+    [[ -s $jellyfin_info ]] || _write_info "$1" "$(_random_password)" "$jellyfin_info" || return 1
+    cut -d: -f2- < "$jellyfin_info"
+}
+
 # jellyfin_finish_wizard: finishes the first-run wizard with the master as admin, waiting up to 5 minutes for a first
 # start: /jellyfin in nginx has no password (Jellyfin has its own logins), and whoever finishes it is admin. swizdb
 # jellyfin/new: it had no data before its install, so a wizard already finished was finished by an install that was cut, and the
@@ -52,7 +60,7 @@ function jellyfin_finish_wizard() {
     # an earlier install finished it, and its settings are kept
     if [[ $finished == true ]] && ! swizdb get jellyfin/new > /dev/null 2>&1; then return 0; fi
     user=$(_get_master_username)
-    pw=$(_own_password "$jellyfin_info" "$user")
+    pw=$(_jellyfin_password "$user")
     [[ -n $pw ]] && unit_has_port jellyfin "$(jellyfin_ports | tail -n 1)" || return 1
     call=(curl -sfk --max-time 10 -o /dev/null)
     if [[ $finished == false ]]; then

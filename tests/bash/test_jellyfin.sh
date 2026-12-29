@@ -39,7 +39,7 @@ check "which is root's only" "$(stat -c '%U %a' /root/.jellyfin.info)" "root 600
 check "and not the master's" "$([[ $(cat /root/set) =~ ^[A-Za-z0-9]{16}$ && $(cat /root/set) != "$(_get_user_password "$(_get_master_username)")" ]] && echo yes)" yes
 
 # as box runs an install: a process of its own, which only gets the functions exported
-check "an install reads it" "$(bash -c '. /etc/swizzin/sources/functions/jellyfin && rm /root/.jellyfin.info && _own_password "$jellyfin_info" master1' | wc -c)" 17
+check "an install reads it" "$(bash -c '. /etc/swizzin/sources/functions/jellyfin && rm /root/.jellyfin.info && _jellyfin_password master1' | wc -c)" 17
 echo "master1:$(cat /root/set)" >/root/.jellyfin.info
 
 swizdb set jellyfin/new yes
