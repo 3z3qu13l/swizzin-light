@@ -90,19 +90,6 @@ function _rtx_menu() {
     esac
 }
 
-# _rtx_choose <Plugins|Themes> <name>...: a checklist of these names, the choice in the array result. Fails on Cancel or
-# Esc: back to the menu, without going on with an empty choice
-function _rtx_choose() {
-    local title=$1 name choice options=()
-    shift
-    for name in "$@"; do
-        options+=("$name" '""')
-    done
-    choice=$(whiptail --title "Choose $title" --checklist --noitem --separate-output "Make some choices:" 15 46 7 "${options[@]}" 3>&1 1>&2 2>&3) || return 1
-    result=()
-    [[ -z $choice ]] || readarray -t result <<< "$choice"
-}
-
 # _rtx_apply <Plugins|Themes> <function> [<name>...]: runs the function, which installs or removes one, on each name given to
 # rtx, or on those chosen in a checklist of the array candidates, then goes back to the first menu. Fails when one failed
 function _rtx_apply() {
@@ -110,7 +97,7 @@ function _rtx_apply() {
     shift 2
     local names=("$@")
     if ((!$#)); then
-        _rtx_choose "$title" "${candidates[@]}" || {
+        checklist "Choose $title" "Make some choices:" "${candidates[@]}" || {
             _rtx_menu "$title"
             return
         }

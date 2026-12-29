@@ -40,6 +40,7 @@ The rules every script follows (privileges, races, upgrades, protections) are in
 `sources/globals.sh` gives every script `color_echo`, `os`, `apt`, `ask`, `files`, `users`, `swizdb` and `swizpy`. A script reads the others itself; `utils` also reads `ports`, `tmp`, `firststart` and `releases`. Each function has its arguments and its effect in the comment above it. The ones to know:
 
 - `apt`: `apt_install`, `apt_remove`, `apt_update`, never raw `apt-get`: they wait for apt's lock and end the script on a failure. `apt_repo_add` for a third-party repository.
+- `ask`: `ask`, `ask_purge`, and `checklist` for a menu with several choices.
 - `files`: `write_if_changed` for a config swizzin writes whole, out of the home.
 - `users`: `_as_user`, `_rewrite_file`, `_write_user_file`, `_keep_user_conf`, `_set_aside` for anything root reads or writes in the home.
 - `utils`: `wait_http`, `unit_sandbox`, `unit_hide_keys`, `while_stopped`, `restart_checked`, `remove_unit`, `apt_remove_stopped`, `remove_app`, `build_prepare`, `root_own_tree`. `units`: `app_unit`; `unit_text` and `unit_write` for a unit that runs as the user, printed by the app's `<app>_unit`, which `box update` compares with the installed one (`unit_update`).

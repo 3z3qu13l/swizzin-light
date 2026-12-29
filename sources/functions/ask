@@ -1,5 +1,5 @@
 #!/bin/bash
-# ask: Yes/No questions read from the terminal, and the data question of box remove
+# ask: Yes/No questions read from the terminal, the data question of box remove, and the checklists of the menus
 
 # ask <question> [Y|N]: returns 0 for yes, 1 for no, asking again until the answer is valid. Without a terminal
 # (dashboard, cron, ssh without -t) it answers the default, or stops the script when the question has none.
@@ -56,3 +56,18 @@ ask_purge() {
     [[ ${!var:-} == yes ]] || { [[ -z ${!var:-} ]] && ask "$2" N; }
 }
 export -f ask_purge
+
+# checklist <title> <text> <name>...: has the admin tick some of these names, and sets the array result to them. Fails on
+# Cancel or Esc, and without a name
+checklist() {
+    local title=$1 text=$2 name choice options=() lines
+    shift 2
+    result=()
+    (($#)) || return 1
+    for name in "$@"; do options+=("$name" '""'); done
+    lines=$(($# < 9 ? $# : 9))
+    choice=$(whiptail --title "$title" --checklist --noitem --separate-output "$text" $((lines + 8)) 46 "$lines" "${options[@]}" 3>&1 1>&2 2>&3) || return 1
+    # shellcheck disable=SC2034 # read by the caller
+    [[ -z $choice ]] || readarray -t result <<< "$choice"
+}
+export -f checklist

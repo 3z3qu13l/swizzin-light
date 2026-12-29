@@ -89,7 +89,8 @@ _source_setup "$@"
 echo_log_only "$os on $arch"
 function _option_parse() {
     # BOX_PASSWORD=<password> bash setup.sh: out of the process list, which every account can read
-    if [[ -n $BOX_PASSWORD ]]; then pass=$BOX_PASSWORD; fi
+    local given=$BOX_PASSWORD
+    if [[ -n $given ]]; then pass=$given; fi
     unset BOX_PASSWORD
     while test $# -gt 0; do
         case "$1" in
@@ -145,9 +146,12 @@ function _option_parse() {
                     source <(grep -v '^#' "$envfile" | grep '^[a-z]') # | read -d $'\x04' name -
                 fi
 
+                # an empty one, as in the example, does not replace it
+                if [[ -z $pass && -n $given ]]; then pass=$given; fi
+
                 # If packages were in env, make the installArray
                 if [[ -n $packages ]]; then
-                    readarray -td: installArray < <(printf '%s' "$packages")
+                    read -ra installArray <<< "${packages//:/ }"
                 fi
                 unattend=true
                 export SKIPCRACKLIB=true
@@ -178,29 +182,8 @@ function _option_parse() {
         echo_info "No password given: one is made, read it in /root/.master.info once setup is done"
     fi
 
-    if [[ $unattend = "true" ]]; then
-        # hushes errors that happen when no package is being
-        touch /root/results
-        touch /root/results2
-    fi
-
-    if [[ ${#installArray[@]} -gt 0 ]]; then
-        echo_info "Application install picker will be skipped"
-        priority=(nginx rtorrent qbittorrent)
-        for i in "${installArray[@]}"; do
-            #shellcheck disable=SC2199,SC2076
-            if [[ " ${priority[@]} " =~ " ${i} " ]]; then
-                echo "$i" >> /root/results
-                echo_log_only "$i added to install queue 1"
-            else
-                echo "$i" >> /root/results2
-                echo_log_only "$i added to install queue 2"
-            fi
-        done
-    fi
+    if [[ ${#installArray[@]} -gt 0 ]]; then echo_info "Application install picker will be skipped"; fi
 }
-# setup's own scratch files: a failed run leaves them, and the next run would install their apps too
-rm -f /root/results /root/results2
 _option_parse "$@"
 
 # A run after a failure keeps the master the first one created: a second one would leave the first a sudo account swizzin no
@@ -220,8 +203,6 @@ function _existing_master() {
     fi
     if [[ -n $user && $user != "$master" ]]; then
         echo_error "This server's master is ${master}, and setup does not change it: run setup again with --user ${master} (or user=${master} in the --env file) or none"
-        # the app queues _option_parse just wrote for this run
-        rm -f /root/results /root/results2
         exit 1
     fi
     if [[ -n $pass && $pass != "$(_get_user_password "$master")" ]]; then
@@ -299,24 +280,19 @@ function _adduser() {
     echo_success "User ${user} created"
 }
 
-# _choices: asks which apps to install, in the order of their installs: rTorrent before ruTorrent, its interface
+# _choices: asks which apps to install, those there are not yet
 function _choices() {
-    local app options=()
+    local app names=()
     for app in rtorrent rutorrent qbittorrent filebrowserquantum jellyfin vsftpd swizdash letsencrypt ffmpeg; do
-        [[ -f /install/.$app.lock ]] || options+=("$app" '""')
+        [[ -f /install/.$app.lock ]] || names+=("$app")
     done
-    whiptail --title "Install Software" --checklist --noitem --separate-output "Choose your apps. nginx is always installed." 17 40 9 "${options[@]}" 2> /root/results || exit 1
+    checklist "Install Software" "Choose your apps. nginx is always installed." "${names[@]}" || exit 1
+    installArray=("${result[@]}")
 }
 
-# _check_results: queues nginx, which every app is served by, before the apps, and settles apache2, which holds its ports,
-# unless the nginx install can ask
-function _check_results() {
-    local queued
-    [[ ! -f /install/.nginx.lock ]] || return 0
-    queued=$(grep -vxs nginx /root/results)
-    printf '%s\n' nginx "$queued" > /root/results
-    sed -i '/^nginx$/d' /root/results2 2> /dev/null
-    [[ -n $(pidof apache2) ]] || return 0
+# _settle_apache: settles apache2, which holds nginx's ports, unless the nginx install can ask
+function _settle_apache() {
+    [[ ! -f /install/.nginx.lock && -n $(pidof apache2) ]] || return 0
     # exported for the nginx install. Unattended: disabled, which can be undone
     if [[ -n $apache2 && ! $apache2 =~ ^(purge|disable)$ ]]; then
         echo_warn "apache2 must be purge or disable: \"$apache2\" is read as disable"
@@ -326,21 +302,17 @@ function _check_results() {
     fi
 }
 
+# _install: installs the apps chosen, rTorrent before ruTorrent, its interface, and nginx first, alone too
 function _install() {
-    begin=$(date +"%s")
-    if [[ -s /root/results ]]; then
-        # shellcheck disable=SC2046 # one app per word: the splitting also drops the empty lines
-        if UNATTEND="$unattend" bash /etc/swizzin/scripts/box install $(< /root/results); then rm /root/results; else install_failed=true; fi
-        showTimer=true
-    fi
-    if [[ -s /root/results2 ]]; then
-        # shellcheck disable=SC2046 # one app per word: the splitting also drops the empty lines
-        if UNATTEND="$unattend" bash /etc/swizzin/scripts/box install $(< /root/results2); then rm /root/results2; else install_failed=true; fi
-        showTimer=true
-    fi
-    termin=$(date +"%s")
-    difftimelps=$((termin - begin))
-    [[ $showTimer = true ]] && echo_info "Package installation took $((difftimelps / 60)) minutes and $((difftimelps % 60)) seconds"
+    local app apps=() begin=$SECONDS took
+    for app in "${installArray[@]}"; do
+        if [[ $app == rtorrent ]]; then apps=("$app" "${apps[@]}"); elif [[ -n $app ]]; then apps+=("$app"); fi
+    done
+    [[ -f /install/.nginx.lock ]] || apps=(nginx "${apps[@]}")
+    ((${#apps[@]})) || return 0
+    UNATTEND="$unattend" bash /etc/swizzin/scripts/box install "${apps[@]}" || install_failed=true
+    took=$((SECONDS - begin))
+    echo_info "Package installation took $((took / 60)) minutes and $((took % 60)) seconds"
 }
 
 function _post() {
@@ -414,7 +386,7 @@ fi
 [[ -f /root/.master.info ]] || _adduser
 #If setup is attended and there are no choices, go get some apps
 if [[ $unattend != "true" ]] && [[ ${#installArray[@]} -eq 0 ]]; then _choices; fi
-_check_results
+_settle_apache
 _install
 _post
 _run_post || setup_failed=true

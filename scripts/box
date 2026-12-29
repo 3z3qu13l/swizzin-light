@@ -122,17 +122,15 @@ function _function() {
 }
 
 # _choose_apps <title> <install|remove>: sets the array result to the apps chosen in a checklist: those to install, or the
-# installed ones to remove
+# installed ones to remove. Fails on Cancel, and when there is none
 function _choose_apps() {
-    local app installed options=() choice
+    local app installed names=()
     for app in $(_app_scripts "$2"); do
         installed=install
         [[ -f /install/.$app.lock ]] && installed=remove
-        [[ $installed == "$2" ]] && options+=("$app" '""')
+        [[ $installed == "$2" ]] && names+=("$app")
     done
-    choice=$(whiptail --title "$1" --checklist --noitem --separate-output "Make some choices:" 15 40 7 "${options[@]}" 3>&1 1>&2 2>&3)
-    result=()
-    [[ -z $choice ]] || readarray -t result <<< "$choice"
+    checklist "$1" "Make some choices:" "${names[@]}"
 }
 
 # _app_scripts <folder>: prints the apps with a script in that folder of scripts/, one per line

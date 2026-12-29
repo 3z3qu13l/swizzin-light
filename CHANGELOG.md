@@ -38,6 +38,7 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 - fail2ban bans an address after 20 refused logins on Jellyfin in 10 minutes. nginx limits the tries at FileBrowser Quantum's login too, which it limited by itself only.
 - `box remove` leaves vsftpd, Jellyfin, qBittorrent and rTorrent as they were when apt refuses to remove them: the app stayed stopped, without its service or vsftpd's guest.
 - `box upgrade nginx` uses the configs it writes before it upgrades the package: when apt failed, nginx kept the former ones.
+- The menus of `box` and `rtx` no longer show whiptail's own help as a list of apps when there is nothing to choose.
 - An install of ruTorrent that a power cut stopped during its download starts it again: the next one took what was there for ruTorrent, and said it was installed.
 - `box upgrade rutorrent` checks that the files you changed are put back, and keeps its copy of them when one is not: it deleted it all the same. A copy left by an earlier upgrade is no longer written over.
 - The help links go to swizzin-light's wiki, no longer to the docs of swizzin, which describe other apps and settings.
