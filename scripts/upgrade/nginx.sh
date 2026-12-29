@@ -24,7 +24,6 @@ snippets=(/etc/nginx/snippets/{ssl-params,proxy-app,fancyindex}.conf)
 # _main_site: writes the main site again, with its host name and certificate, and the snippets
 function _main_site() {
     local file
-    rm -f "$site" "${snippets[@]}"
     nginx_base_conf
     cat_config
     if [[ $hostname != _ ]]; then
@@ -59,18 +58,18 @@ nginx_gzip_conf
 # rewritten with the default site: the certificates checked there would no longer renew
 if grep -qsF "Le_Webroot='${le_webroot}'" /root/.acme.sh/*/*.conf; then le_webroot_add; fi
 
-# the package upgrade restarts nginx: check the config first
+# the reload keeps the former config when this one is wrong, and the package upgrade restarts nginx: checked first
 nginx_config_ok || {
     echo_error "The nginx config is invalid, nginx was not reloaded and will not start again until it is fixed"
     exit 1
 }
-apt_install --only-upgrade nginx
-
 systemctl reload nginx
 # the rules of the apps' local ports
 #shellcheck source=sources/functions/localguard
 . /etc/swizzin/sources/functions/localguard
 local_guard_update
+# last: it ends this script when apt fails, and the configs are in use by then
+apt_install --only-upgrade nginx
 if ((${#refused[@]})); then
     echo_error "nginx is upgraded, but these apps keep their former config (above): ${refused[*]}"
     exit 1
