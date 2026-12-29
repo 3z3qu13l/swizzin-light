@@ -30,6 +30,7 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 - `box remove qbittorrent` keeps the settings as `qBittorrent.conf.bak`, as it does for rTorrent: the next install wrote over them.
 - `box test vsftpd` logs in as you over TLS, and fails when vsftpd takes the login without it.
 - What bans an address does so after the same count, 10 refused logins in 10 minutes: SSH, the site and FTP banned after 5, the shares of FileBrowser Quantum after 20. Another count goes in `/etc/fail2ban/jail.d/swizzin-sshd.local`, `swizzin-nginx.local` or `swizzin-vsftpd.local`: a `maxretry` of yours under `[DEFAULT]` no longer counts for SSH. A new qBittorrent bans after 10 too.
+- FileBrowser Quantum's WebDAV (`/filebrowserquantum/dav/`), its files as a network drive, is closed: one way in less from the Internet.
 - `unattended.example.env` has no password any more: `setup.sh` makes one. It says so when the one you give is weak, which `--env` and `--skip-cracklib` accept.
 
 ### Fixed
@@ -37,6 +38,7 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 - The apps that run under your account can no longer write `~/.pam_environment`, which SSH reads at each login on Debian 12. `box update` restarts them once.
 - A Ctrl-C or a lost SSH session during `box chpasswd` no longer leaves qBittorrent or FileBrowser Quantum stopped, nor Jellyfin during `box upgrade nginx`: the same command again said it was done, and left it so.
 - fail2ban bans an address after 10 refused logins on Jellyfin in 10 minutes. nginx limits the tries at FileBrowser Quantum's login too, which it limited by itself only.
+- fail2ban bans an address after 10 refused logins on FileBrowser Quantum in 10 minutes, as for its shares.
 - `box remove` leaves vsftpd, Jellyfin, qBittorrent and rTorrent as they were when apt refuses to remove them: the app stayed stopped, without its service or vsftpd's guest.
 - `box upgrade nginx` uses the configs it writes before it upgrades the package: when apt failed, nginx kept the former ones.
 - The menus of `box` and `rtx` no longer show whiptail's own help as a list of apps when there is nothing to choose.

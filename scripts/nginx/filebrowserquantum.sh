@@ -16,6 +16,11 @@ fi
 
 nginx_app_conf /etc/nginx/apps/filebrowserquantum.conf "FileBrowser Quantum" <<- NGX || exit 1
 	location /filebrowserquantum/ {
+	    # WebDAV, its files as a network drive: another way in, which swizzin leaves closed
+	    location /filebrowserquantum/dav/ {
+	        return 404;
+	    }
+
 	    proxy_pass http://127.0.0.1:${port};
 	    include /etc/nginx/snippets/proxy-app.conf;
 	    auth_basic off;

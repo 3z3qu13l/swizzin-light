@@ -90,7 +90,7 @@ BOX_PASSWORD=<password> bash /etc/swizzin/setup.sh --unattend rtorrent rutorrent
 
 ## Kept safe
 
-- **Guessed passwords are banned**: fail2ban watches SSH, the site, FTP, the shared links and Jellyfin.
+- **Guessed passwords are banned**: fail2ban watches SSH, the site, FTP, FileBrowser Quantum, its shared links and Jellyfin.
 - **The web apps answer only through nginx**, over HTTPS. Their own ports are closed to the Internet, and to the server's other users.
 - **Your keys stay yours**: the apps that run under your account cannot read `~/.ssh` and `~/.gnupg`.
 - **Others never get your password**, which opens SSH: Jellyfin has its own, in `/root/.jellyfin.info`, and an FTP guest too, in `/root/.ftpguest.info`.

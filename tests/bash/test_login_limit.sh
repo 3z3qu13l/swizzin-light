@@ -29,6 +29,8 @@ http {
             empty_gif;
         }
         location /filebrowserquantum/ {
+            if (\$http_x_answer = 429) { return 429; }
+            if (\$http_x_answer = 200) { return 200; }
             return 401;
         }
         location /jellyfin/ {
@@ -66,7 +68,11 @@ refused() {
     curl -s -o /dev/null "${headers[@]}" "http://127.0.0.1:18080/filebrowserquantum/$path"
     grep -c "GET /filebrowserquantum/$path\"" "$nginx_refused_log"
 }
-check "a wrong password of a share is counted, not a request without one" "1 0" "$(refused public/api/x "X-Share-Password: a") $(refused public/api/x)"
+login=api/auth/login
+check "a wrong password at its login is counted, and once it answers too many" "1 1" "$(refused "$login" "X-Password: a:b") $(refused "$login" "X-Password: a" "X-Answer: 429")"
+check "a right one is not, nor a request without one" "0 0" "$(refused "$login" "X-Password: a" "X-Answer: 200") $(refused "$login")"
+check "a session that ended is not" 0 "$(refused api/resources "X-Password: a")"
+check "a wrong password of a share is, not a request without one" "1 0" "$(refused public/api/x "X-Share-Password: a") $(refused public/api/x)"
 # jellyfin <path> [<curl option>...]: the same for a request to Jellyfin
 jellyfin() {
     : >"$nginx_refused_log"
@@ -74,7 +80,7 @@ jellyfin() {
     wc -l <"$nginx_refused_log"
 }
 login=Users/AuthenticateByName
-check "a wrong password at Jellyfin's login is too, however the app writes it" "1 1 1" "$(jellyfin "$login" -d x) $(jellyfin "emby/${login,,}/" -d x) $(jellyfin Users/0/Authenticate -d x)"
+check "a wrong password at Jellyfin's login is, however the app writes it" "1 1 1" "$(jellyfin "$login" -d x) $(jellyfin "emby/${login,,}/" -d x) $(jellyfin Users/0/Authenticate -d x)"
 check "a right one is not, nor a request that sends none, nor a session that ended" "0 0 0" "$(jellyfin "$login" -d x -H "X-Answer: 200") $(jellyfin "$login") $(jellyfin System/Info -d x)"
 nginx -c "$dir/nginx.conf" -s stop
 check "a key in an address stays out of the log" "0 1" "$(grep -c secret "$dir/access.log") $(grep -cF '/page?***' "$dir/access.log")"
