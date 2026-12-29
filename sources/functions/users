@@ -106,6 +106,15 @@ function _random_password() {
 }
 export -f _random_password
 
+# _own_password <file> <user>: prints the password of an app's own, made and kept in that file with the user's name (_write_info)
+# the first time: an install that was cut goes on with it. For an app whose login is open to the Internet: never the master's,
+# which opens SSH and sudo
+function _own_password() {
+    [[ -s $1 ]] || _write_info "$2" "$(_random_password)" "$1" || return 1
+    cut -d: -f2- < "$1"
+}
+export -f _own_password
+
 # _generate_password: sets pass to a new password, and shows it until the admin noted it
 function _generate_password() {
     local shown
@@ -142,7 +151,7 @@ function password_check() {
                 fi
             fi
         fi
-        # some apps drop it (FileBrowser Quantum), then refuse the password
+        # mostly a slip of a paste, which nobody sees in a hidden field
         if [[ $pass == [[:space:]]* || $pass == *[[:space:]] ]]; then
             _password_refused "Passwords cannot start or end with a space."
             continue
