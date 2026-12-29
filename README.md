@@ -81,7 +81,7 @@ BOX_PASSWORD=<password> bash /etc/swizzin/setup.sh --unattend rtorrent rutorrent
 |---|---|
 | `box install jellyfin` | Adds an app |
 | `box status` | The whole server on one screen, and what is wrong |
-| `box upgrade --all` | Updates swizzin-light, then the apps, but rTorrent, qBittorrent and nginx, which are upgraded by name |
+| `box upgrade --all` | Updates swizzin-light, then the apps, but rTorrent, qBittorrent and nginx, which are upgraded by name, and Jellyfin, which `apt upgrade` does |
 | `box logs qbittorrent -f` | Follows an app's log |
 | `box chpasswd <user>` | Changes your password everywhere but in Jellyfin |
 | `box ftp-guest add --expiresInDays 7` | Opens your downloads, read-only, to someone for a week |
@@ -94,9 +94,9 @@ BOX_PASSWORD=<password> bash /etc/swizzin/setup.sh --unattend rtorrent rutorrent
 - **The web apps answer only through nginx**, over HTTPS. Their own ports are closed to the Internet, and to the server's other users.
 - **Your keys stay yours**: the apps that run under your account cannot read `~/.ssh` and `~/.gnupg`.
 - **Others never get your password**, which opens SSH: Jellyfin has its own, in `/root/.jellyfin.info`, and an FTP guest too, in `/root/.ftpguest.info`.
-- **An upgrade that fails is undone**: when the new version of an app does not answer, the former one is put back.
+- **An upgrade by `box` that fails is undone**: when the new version of an app does not answer, the former one is put back. For rTorrent and qBittorrent, whose own settings may be the cause, `box` gives you the command that does it, when it still has a former version.
 
-One thing is left to you: swizzin-light does not apply Debian's security fixes. `apt-get install -y unattended-upgrades`, then `dpkg-reconfigure -plow unattended-upgrades`, does it every day ([what it covers](https://github.com/3z3qu13l/swizzin-light/wiki/Updating-and-uninstalling#security-updates-of-the-system)).
+One thing is left to you: swizzin-light does not apply Debian's security fixes. `apt-get install -y unattended-upgrades`, then `dpkg-reconfigure -plow unattended-upgrades`, does it every day ([what it covers](https://github.com/3z3qu13l/swizzin-light/wiki/Updating-and-uninstalling#security-updates-of-the-system)). It does not cover Jellyfin and Node.js, which have their own apt repositories: run `apt update && apt upgrade` for them, and for the rest of the system.
 
 ## More
 

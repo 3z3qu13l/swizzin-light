@@ -5,7 +5,7 @@ What to test for each app, and what "it works" means for each `box` command. Nev
 ## What "it works" means
 
 - `box install <app>`: exits 0, `box test <app>` passes. Run again after a failure at any step, it ends the install. The app listens on 127.0.0.1 only, or on its public port for vsftpd.
-- `box upgrade <app>`: the app runs again on its settings and data. A failed upgrade leaves the former version running.
+- `box upgrade <app>`: the app runs again on its settings and data. A failed upgrade leaves the former version running, but for a new rTorrent or qBittorrent that is installed and does not start: `box` then prints the command that puts the former one back, when `/root/dist` has one.
 - `box remove <app>`: exits 0, no unit in `systemctl --failed`, nothing left in `/etc/nginx/apps`, `/etc/systemd/system` and `/install`. It asks before deleting data (`<APP>_PURGE`, default no); the downloads always stay. A reinstall finds the kept data.
 - `box test <app>`: passes with the app running, fails with it stopped.
 - `box chpasswd <user>`: the new password opens SSH, the site and the apps marked below, the old one no longer does.

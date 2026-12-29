@@ -41,4 +41,13 @@ rm /install/.qbittorrent.lock
 SKIPCRACKLIB=true BOX_PASSWORD=New-pw2 bash "$box" chpasswd master1 >/dev/null 2>&1
 check "changed everywhere" "0 New-pw2" "$? $(_get_user_password master1)"
 
+# shellcheck disable=SC1090 # the function as box has it
+. <(sed -n '/^function _upgraded_by_apt/,/^}/p' "$box")
+check "neither Jellyfin nor swizdash: nothing to say" "" "$(_upgraded_by_apt)"
+touch /install/.swizdash.lock
+check "Node.js comes with swizdash" "Node.js." "$(_upgraded_by_apt | tr -s '[:space:]' ' ' | grep -oP 'system: \K.*(?= Run)')"
+touch /install/.jellyfin.lock
+check "both" "Jellyfin and Node.js." "$(_upgraded_by_apt | tr -s '[:space:]' ' ' | grep -oP 'system: \K.*(?= Run)')"
+rm /install/.{swizdash,jellyfin}.lock
+
 exit "$fails"
