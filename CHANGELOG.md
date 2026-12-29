@@ -12,7 +12,7 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 
 ### Changed
 
-- swizdash 0.1.39: its page installs rTorrent, qBittorrent and Jellyfin too, and stops an install after 6 hours, no longer 2.
+- swizdash 0.1.40: its page installs rTorrent, qBittorrent and Jellyfin too, stops an install after 6 hours, no longer 2, and the update command it shows for Jellyfin takes its web interface too.
 - One user, the one `setup.sh` creates, on Debian 12 or 13, amd64.
 - nginx is always installed, before any app, and goes last: `box remove nginx` refuses while another app is installed. Every web app listens on 127.0.0.1 behind it once installed.
 - One version of rTorrent (0.16.32) and of qBittorrent (5.3.2): no menu, no Debian package. swizdash needs Node.js 26.
