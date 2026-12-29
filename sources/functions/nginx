@@ -19,8 +19,8 @@ nginx_refused_log=/var/log/nginx/swizzin-refused.log
 
 # nginx_f2b_jail_write: has fail2ban ban for 1 hour an address that gives a wrong site password (nginx's basic auth)
 # too often ($f2b_maxretry), from nginx's ports (80, 443, 8444 and the 10001-32001 range swizdash takes one from without 8444)
-# but never SSH's, and never the server's own addresses. A second jail does so for the refused logins of Jellyfin and of
-# FileBrowser Quantum's shares ($nginx_refused_log, nginx_login_zone). f2b_jails_write adds their IPv6 ones
+# but never SSH's, and never the server's own addresses. A second jail does so for the refused logins of Jellyfin, and of
+# FileBrowser Quantum and its shares ($nginx_refused_log, nginx_login_zone). f2b_jails_write adds their IPv6 ones
 function nginx_f2b_jail_write() {
     local conf ports='' first=10001 port
     # nginx writes this log once a login is refused, and a jail whose log is missing keeps fail2ban from starting
@@ -67,7 +67,7 @@ failregex = ^\s*<HOST> \""
 # nginx_login_zone: writes what limits the password tries of the apps that check them themselves (Jellyfin, FileBrowser
 # Quantum), read in the http block through conf.d. The limit_req zone, 10 requests a minute per visitor (an IPv4 address, an
 # IPv6 /64), which nginx_login_limit puts on a location that takes logins, and its _48 zone, 60 a minute per IPv6 /48. And the
-# log of the refused passwords ($nginx_refused_log, read by nginx_f2b_jail_write): Jellyfin's logins, and FileBrowser Quantum's
+# log of the refused passwords ($nginx_refused_log, read by nginx_f2b_jail_write): their logins, and FileBrowser Quantum's
 # shares, whose clients send theirs every time, which a limit would slow down. Kept when unchanged
 function nginx_login_zone() {
     # shellcheck disable=SC2016 # nginx variables, written as they are
@@ -94,8 +94,13 @@ map "$request_method:$status:$uri" $swizzin_refused_jellyfin {
     default 0;
     "~*^POST:401:/jellyfin/(.*/)?users/(authenticatebyname|[^/]+/authenticate)" 1;
 }
-map "$status:$http_x_share_password:$uri" $swizzin_refused {
+# 429 too: FileBrowser Quantum answers so for 15 minutes after 8 refused logins, and beyond 10 a minute, whatever the password
+map "$status:$http_x_password:$uri" $swizzin_refused_login {
     default $swizzin_refused_jellyfin;
+    "~^(401|429):.+:/filebrowserquantum/api/auth/" 1;
+}
+map "$status:$http_x_share_password:$uri" $swizzin_refused {
+    default $swizzin_refused_login;
     "~^401:.+:/filebrowserquantum/public/" 1;
 }
 # the usual lines of access.log, with *** in place of the API keys, tokens and passwords that apps take in an address: what

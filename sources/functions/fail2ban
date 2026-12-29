@@ -7,7 +7,7 @@ f2b_net6_action=/etc/fail2ban/action.d/swizzin-net6.conf
 # shellcheck disable=SC2034 # used by box update and box uninstall
 f2b_sshd_jail=/etc/fail2ban/jail.d/swizzin-sshd.conf
 # how many refused logins ban an address (in 10 minutes for fail2ban), the one place that says it: SSH, the site, FTP, Jellyfin,
-# the shares of FileBrowser Quantum, and the ban of qBittorrent's own
+# FileBrowser Quantum and its shares, and the ban of qBittorrent's own
 f2b_maxretry=10
 # fail2ban's own log, where the -net6 jails read what the others found
 f2b_log=/var/log/fail2ban.log
