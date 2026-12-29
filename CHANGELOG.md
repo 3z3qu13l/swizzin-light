@@ -26,6 +26,7 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 ### Fixed
 
 - fail2ban closes the ports SSH and FTP listen on, no longer 22 and 21 whatever their config, and never one of SSH's to those who guess a site password when it has several. Run `box update` after a change of port: `box test nginx` and `box test vsftpd` say so.
+- qBittorrent builds on Debian 12 again: the build did not find `qt6-swizzin`.
 - `/root/dist` keeps the installed build and the one before it only, and `box remove rtorrent` deletes rTorrent's.
 - A `box` interrupted by Ctrl-C or a lost session keeps the lock until what it started ends: two could work on the same app at once. `rtx` and `uninstall` run by hand take it too.
 - `box update` rewrites the services of rTorrent, qBittorrent and FileBrowser Quantum when they changed, and puts the former one back when the new one does not stay up. It fetches before it touches local changes.

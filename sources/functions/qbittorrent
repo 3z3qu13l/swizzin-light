@@ -77,7 +77,8 @@ function _qbittorrent_crossbuild() {
 # _cmake_build <name> <temp folder> <cmake option>...: configures, builds and installs the source in the current folder. Exits
 # on failure
 function _cmake_build() {
-    local name=$1 tmp=$2
+    # qt6-swizzin is in /opt/local: cmake looks for Qt beside the folders of PATH
+    local name=$1 tmp=$2 PATH=/opt/local/bin:$PATH
     shift 2
     # shellcheck disable=SC2154 # build_jobs is set by build_prepare (sources/functions/utils)
     { cmake -Wno-dev -Wno-deprecated -G Ninja -B build -D CMAKE_CXX_STANDARD="${stdcver//[^0-9]/}" \
