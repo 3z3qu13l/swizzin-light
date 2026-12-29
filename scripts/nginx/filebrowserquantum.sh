@@ -23,6 +23,8 @@ nginx_app_conf /etc/nginx/apps/filebrowserquantum.conf "FileBrowser Quantum" <<-
 
 	    proxy_pass http://127.0.0.1:${port};
 	    include /etc/nginx/snippets/proxy-app.conf;
+	    # its own tokens, not the site password (nginx_login_zone)
+	    proxy_set_header Authorization \$swizzin_authorization;
 	    auth_basic off;
 	    $(nginx_error_quiet)
 
