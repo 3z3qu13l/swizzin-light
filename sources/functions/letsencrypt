@@ -55,6 +55,19 @@ function le_cert_ready() {
     [[ -s /etc/nginx/ssl/$1/fullchain.pem && -s /etc/nginx/ssl/$1/key.pem ]]
 }
 
+# le_hosts: prints the names that have a certificate in /etc/nginx/ssl, one per line
+function le_hosts() {
+    local cert
+    for cert in /etc/nginx/ssl/*/fullchain.pem; do
+        [[ ! -e $cert ]] || basename "${cert%/*}"
+    done
+}
+
+# le_cert_ending <host>: true when its certificate ends in less than 14 days, or cannot be read: acme.sh renews it long before
+function le_cert_ending() {
+    ! openssl x509 -checkend $((14 * 86400)) -noout -in "/etc/nginx/ssl/$1/fullchain.pem" > /dev/null 2>&1
+}
+
 # le_site_cert <host>: has the main site use that certificate, with its HSTS line
 function le_site_cert() {
     local dir=/etc/nginx/ssl/$1

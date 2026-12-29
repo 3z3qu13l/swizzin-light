@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Let's Encrypt tests, run only when named (box test letsencrypt): it has no lock. Each certificate box install
-# letsencrypt put in /etc/nginx/ssl is there, valid 21 more days at least and renewed by acme.sh, and the main site serves the one its
-# nginx config names
+# Let's Encrypt tests, which box test runs once there is a certificate, as it has no lock. Each certificate box install
+# letsencrypt put in /etc/nginx/ssl is there, valid 14 more days at least and renewed by acme.sh, and the main site serves the one its
+# nginx config names. One of the admin's own there only has to be valid
 
 #shellcheck source=sources/functions/tests
 . /etc/swizzin/sources/functions/tests
@@ -10,37 +10,40 @@
 
 main=$(nginx_main_setting ssl_certificate)
 [[ $main == /etc/nginx/ssl/*/fullchain.pem ]] || main=
-hosts=()
-for cert in /etc/nginx/ssl/*/fullchain.pem; do
-    [[ -e $cert ]] || continue
-    host=${cert%/fullchain.pem}
-    hosts+=("${host##*/}")
-done
+mapfile -t hosts < <(le_hosts)
 if [[ -z $main ]] && ((${#hosts[@]} == 0)); then
     echo_warn "Let's Encrypt is not set up, nothing to check: no certificate in /etc/nginx/ssl (box install letsencrypt)"
     exit 0
 fi
 
+renewed=
 for host in "${hosts[@]}"; do
     cert=/etc/nginx/ssl/$host/fullchain.pem
+    # what the admin runs when nothing uses that name any more
+    drop="rm -r '/etc/nginx/ssl/$host'"
+    if conf=$(le_conf "$host"); then
+        renewed=1
+        option=
+        [[ $conf != *_ecc/* ]] || option=" --ecc"
+        drop="/root/.acme.sh/acme.sh --remove -d '$host'$option; $drop"
+    fi
     echo_log_only "Checking the certificate of $host"
     if ! le_cert_ready "$host"; then
         echo_warn "The certificate or key of $host in /etc/nginx/ssl/$host is empty or missing"
         BAD=true
-    elif ! openssl x509 -checkend $((21 * 86400)) -noout -in "$cert" > /dev/null 2>&1; then
-        echo_warn "The certificate of $host expires in less than 21 days ($(openssl x509 -enddate -noout -in "$cert" 2> /dev/null)): acme.sh has not renewed it, see /root/.acme.sh/acme.sh --cron --home /root/.acme.sh"
+    elif le_cert_ending "$host"; then
+        echo_warn "The certificate of $host expires in less than 14 days ($(openssl x509 -enddate -noout -in "$cert" 2> /dev/null)): acme.sh has not renewed it, see /root/.acme.sh/acme.sh --cron --home /root/.acme.sh. If nothing uses that name any more: $drop"
         BAD=true
     fi
-    if ! conf=$(le_conf "$host"); then
-        echo_warn "acme.sh does not renew the certificate of $host: no /root/.acme.sh/$host/$host.conf"
-        BAD=true
+    if [[ -z $conf ]]; then
+        echo_warn "acme.sh does not renew the certificate of $host (no /root/.acme.sh/$host/$host.conf): that is up to you"
     elif grep -qF "Le_Webroot='${le_webroot}'" "$conf" && ! le_webroot_answers "$host"; then
         echo_warn "The certificate of $host cannot be renewed: nginx does not serve $le_webroot at http://$host/.well-known/acme-challenge/. Run box install letsencrypt for $host again"
         BAD=true
     fi
 done
 
-if ! crontab -l 2> /dev/null | grep -q 'acme\.sh --cron' && [[ -z $(systemctl list-timers --all --no-legend 'acme*' 2> /dev/null) ]]; then
+if [[ -n $renewed ]] && ! crontab -l 2> /dev/null | grep -q 'acme\.sh --cron' && [[ -z $(systemctl list-timers --all --no-legend 'acme*' 2> /dev/null) ]]; then
     echo_warn "No cron job or timer runs acme.sh --cron: no certificate is renewed (/root/.acme.sh/acme.sh --install-cronjob)"
     BAD=true
 fi

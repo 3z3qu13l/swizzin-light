@@ -80,7 +80,7 @@ BOX_PASSWORD=<password> bash /etc/swizzin/setup.sh --unattend rtorrent rutorrent
 | Command | What it does |
 |---|---|
 | `box install jellyfin` | Adds an app |
-| `box status` | The whole server on one screen, and what is wrong |
+| `box status` | The whole server on one screen, and what is wrong, a certificate about to end included |
 | `box upgrade --all` | Updates swizzin-light, then the apps, but rTorrent, qBittorrent and nginx, which are upgraded by name, and Jellyfin, which `apt upgrade` does |
 | `box logs qbittorrent -f` | Follows an app's log |
 | `box chpasswd <user>` | Changes your password everywhere but in Jellyfin |
