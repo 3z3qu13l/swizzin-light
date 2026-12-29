@@ -1,14 +1,10 @@
 """Tests of sources/python/swizconf.py: python3 -m unittest discover -s tests/python"""
 
-import importlib.util
 import unittest
-from pathlib import Path
 
-SOURCE = Path(__file__).resolve().parents[2] / "sources" / "python" / "swizconf.py"
-spec = importlib.util.spec_from_file_location("swizconf", SOURCE)
-assert spec and spec.loader
-swizconf = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(swizconf)
+from loader import load
+
+swizconf = load("sources/python/swizconf.py")
 
 XML_KEPT = """<?xml version="1.0"?>
 <NetworkConfiguration>

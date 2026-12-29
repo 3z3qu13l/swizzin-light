@@ -1,18 +1,14 @@
 """Tests of sources/python/swizlogin.py: python3 -m unittest discover -s tests/python"""
 
 import base64
-import importlib.util
 import io
 import sys
 import unittest
-from pathlib import Path
 from unittest import mock
 
-SOURCE = Path(__file__).resolve().parents[2] / "sources" / "python" / "swizlogin.py"
-spec = importlib.util.spec_from_file_location("swizlogin", SOURCE)
-assert spec and spec.loader
-swizlogin = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(swizlogin)
+from loader import load
+
+swizlogin = load("sources/python/swizlogin.py")
 
 
 class HashTest(unittest.TestCase):

@@ -1,23 +1,12 @@
 """Tests of .github/scripts/check_apps.py: python3 -m unittest discover -s tests/python"""
 
-import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
-from types import ModuleType
 
-SCRIPTS = Path(__file__).resolve().parents[2] / ".github" / "scripts"
+from loader import load
 
-
-def load(name: str) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-check_apps = load("check_apps")
+check_apps = load(".github/scripts/check_apps.py")
 
 HELPERS = """function app_swap() {
     release_swap app

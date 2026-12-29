@@ -1,17 +1,13 @@
 """Tests of sources/python/swizxml.py: python3 -m unittest discover -s tests/python"""
 
-import importlib.util
 import io
 import sys
 import unittest
-from pathlib import Path
 from unittest import mock
 
-SOURCE = Path(__file__).resolve().parents[2] / "sources" / "python" / "swizxml.py"
-spec = importlib.util.spec_from_file_location("swizxml", SOURCE)
-assert spec and spec.loader
-swizxml = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(swizxml)
+from loader import load
+
+swizxml = load("sources/python/swizxml.py")
 
 SERVARR = """<Config>
   <BindAddress>*</BindAddress>
