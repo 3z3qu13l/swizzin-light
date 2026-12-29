@@ -26,7 +26,9 @@ _as_user "$user" mkdir -p -m 700 "$confdir" || {
     exit 1
 }
 # kept settings may have turned its login off, the only one in front of the whole home
+reused=
 if _as_user "$user" test -s "$confdir/config.yaml"; then
+    reused=1
     _rewrite_file "$user" "$confdir/config.yaml" sed '/^ \+noauth: *true/d'
 fi
 _keep_user_conf "$user" "$confdir/config.yaml" port listen baseURL <<- YAML || exit 1
@@ -63,8 +65,9 @@ _keep_user_conf "$user" "$confdir/config.yaml" port listen baseURL <<- YAML || e
 YAML
 _as_user "$user" chmod 700 "$confdir"
 
-if ! fbq_set_password "$user" "$(_get_user_password "$user")"; then
-    echo_warn "Could not create the FileBrowser Quantum user (see $log), run box chpasswd ${user} to retry"
+if ! fbq_set_password "$user"; then
+    echo_error "Could not create the FileBrowser Quantum user (see $log)"
+    exit 1
 fi
 
 unit_write filebrowserquantum "$(filebrowserquantum_unit)" || exit 1
@@ -77,4 +80,5 @@ app_must_start "FileBrowser Quantum" filebrowserquantum _fbq_answers
 touch /install/.filebrowserquantum.lock
 
 echo_success "FileBrowser Quantum installed, on /filebrowserquantum/"
-echo_info "Log in with your swizzin credentials. The first start takes about a minute"
+echo_info "Its login is ${user}, with a password of its own: read it in ${fbq_info}. The first start takes about a minute"
+[[ -z $reused ]] || echo_info "Its accounts and shares are used again, with that password for ${user}. A second factor is off: turn it on again in its settings"

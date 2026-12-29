@@ -23,7 +23,9 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 - `box upgrade rtorrent` and `box upgrade qbittorrent` end at once when the version swizzin builds is installed and runs. `RTORRENT_REBUILD=yes` and `LIBTORRENT_REBUILD=yes` build it again, as a patch of yours in `/root` does for rTorrent.
 - `box upgrade --all` says that Jellyfin and Node.js are upgraded by apt, and the README too.
 - When a new rTorrent or qBittorrent does not start, `box upgrade` prints the command that puts the former one back. The README said it was put back.
-- Passwords cannot start or end with a space: FileBrowser Quantum refused them, and kept the old one.
+- FileBrowser Quantum has a password of its own, made by swizzin and kept in `/root/.filebrowserquantum.info`, no longer the user's, which opens SSH and sudo: its login is open to the Internet. `box chpasswd` does not change it. `box update` gives one to an install that opens with the user's, and says so; one with a second factor is left, with a warning. nginx keeps the site's password from it: an API token goes in `Authorization: Bearer`.
+- FileBrowser Quantum's WebDAV (`/filebrowserquantum/dav/`), its files as a network drive, is closed: one way in less from the Internet.
+- Passwords cannot start or end with a space: mostly a slip of a paste, which nobody sees.
 - `box install letsencrypt` stops on a value of `LE_DEFAULTCONF`, `LE_BOOL_CF` or `LE_CF_ZONEEXISTS` other than yes and no, which it read as no.
 - ruTorrent keeps its own `conf/config.php`, and swizzin's settings are in `conf/config.local.php`: nine settings of the recent versions were missing. Yours go in `conf/users/<user>/config.php`, but `$enabledOrigins` and `$profilePath`, which ruTorrent uses sooner, in `conf/config.php`. `box update` changes over; a `config.php` you had edited stays, until a release of ruTorrent changes it.
 
@@ -33,15 +35,16 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 - `box upgrade rutorrent` checks that the files you changed are put back, and keeps its copy of them when one is not: it deleted it all the same. A copy left by an earlier upgrade is no longer written over.
 - The help links go to swizzin-light's wiki, no longer to the docs of swizzin, which describe other apps and settings.
 - The password `setup.sh` makes when it is given an empty one is no longer shown, only the file it is in: a host that runs setup on its own keeps what it prints.
+- fail2ban bans an address after 20 refused logins on FileBrowser Quantum in 10 minutes, as for its shares.
 - fail2ban closes the ports SSH and FTP listen on, no longer 22 and 21 whatever their config, and never one of SSH's to those who guess a site password when it has several. Run `box update` after a change of port: `box test nginx` and `box test vsftpd` say so.
 - The configs of nginx, fail2ban, ruTorrent's PHP and the local firewall are replaced whole: a full disk leaves the former ones.
 - The club-QuickBox theme is made aside, then put in place, at its install and at each update: a download that was cut stayed there as it was.
-- `box test` checks that your password opens FileBrowser Quantum, and follows Jellyfin and vsftpd to the port of their settings. After a change of qBittorrent's port, it says to run `box upgrade nginx`, no longer `box update`, which did not repair it.
+- `box test` fails when FileBrowser Quantum opens with your password, and follows Jellyfin and vsftpd to the port of their settings. After a change of qBittorrent's port, it says to run `box upgrade nginx`, no longer `box update`, which did not repair it.
 - qBittorrent builds on Debian 12 again: the build did not find `qt6-swizzin`.
 - `/root/dist` keeps the installed build and the one before it only, and `box remove rtorrent` deletes rTorrent's.
 - A `box` interrupted by Ctrl-C or a lost session keeps the lock until what it started ends: two could work on the same app at once. `rtx` and `uninstall` run by hand take it too.
 - `box update` rewrites the services of rTorrent, qBittorrent and FileBrowser Quantum when they changed, and puts the former one back when the new one does not stay up. It fetches before it touches local changes.
-- `box chpasswd` fails, and names them, when qBittorrent or FileBrowser Quantum keeps the old password.
+- `box chpasswd` fails, and names them, when qBittorrent keeps the old password.
 - FileBrowser Quantum's password no longer goes through the environment of a process of the user's, which their other apps can read.
 - The rule of an app's local port is in place before nginx sends anything there, and comes from nginx's conf: an app could claim the port of another in its settings. Jellyfin never gets the site password a browser sends by habit.
 - vsftpd has its config before its package, and its ban before its first start.
