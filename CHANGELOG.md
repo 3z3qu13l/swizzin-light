@@ -27,6 +27,8 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 
 ### Fixed
 
+- An install of ruTorrent that a power cut stopped during its download starts it again: the next one took what was there for ruTorrent, and said it was installed.
+- `box upgrade rutorrent` checks that the files you changed are put back, and keeps its copy of them when one is not: it deleted it all the same. A copy left by an earlier upgrade is no longer written over.
 - fail2ban closes the ports SSH and FTP listen on, no longer 22 and 21 whatever their config, and never one of SSH's to those who guess a site password when it has several. Run `box update` after a change of port: `box test nginx` and `box test vsftpd` say so.
 - The configs of nginx, fail2ban, ruTorrent's PHP and the local firewall are replaced whole: a full disk leaves the former ones.
 - The club-QuickBox theme is made aside, then put in place, at its install and at each update: a download that was cut stayed there as it was.

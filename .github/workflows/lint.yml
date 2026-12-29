@@ -31,7 +31,7 @@ jobs:
       - run: |
           docker run --rm --privileged -e DEBIAN_FRONTEND=noninteractive -v "$PWD:/repo:ro" ${{ matrix.image }} bash -ec '
             apt-get update -q
-            apt-get install -qy --no-install-recommends acl curl iproute2 jq nginx openssl php-cli procps python3 sudo systemd
+            apt-get install -qy --no-install-recommends acl curl git iproute2 jq nginx openssl php-cli procps python3 sudo systemd
             bash /repo/tests/bash/run.sh'
   python:
     runs-on: ubuntu-26.04
