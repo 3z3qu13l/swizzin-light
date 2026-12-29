@@ -28,6 +28,7 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 - ruTorrent keeps its own `conf/config.php`, and swizzin's settings are in `conf/config.local.php`: nine settings of the recent versions were missing. Yours go in `conf/users/<user>/config.php`, but `$enabledOrigins` and `$profilePath`, which ruTorrent uses sooner, in `conf/config.php`. `box update` changes over; a `config.php` you had edited stays, until a release of ruTorrent changes it.
 - `box status` names a Let's Encrypt certificate that ends in less than 14 days, and `box test` checks them all: nothing said that a renewal failed before the browsers refused the site.
 - `box remove qbittorrent` keeps the settings as `qBittorrent.conf.bak`, as it does for rTorrent: the next install wrote over them.
+- `box test vsftpd` logs in as you over TLS, and fails when vsftpd takes the login without it.
 - `unattended.example.env` has no password any more: `setup.sh` makes one. It says so when the one you give is weak, which `--env` and `--skip-cracklib` accept.
 
 ### Fixed

@@ -25,7 +25,7 @@ An empty cell: the command does nothing special there. A `—` cell: the command
 | rtorrent | | ☐ | ☐ | | `RTORRENT_REBUILD`, `RTORRENT_REMOVE_CONFIRM` | Built on the server; box remove also removes ruTorrent (asks first; no keeps both and exits 10); `~/.rtorrent.rc` stays as `~/.rtorrent.rc.bak`; a failed build leaves the installed rTorrent running; an upgrade at the version swizzin builds ends at once, and builds with `RTORRENT_REBUILD=yes` |
 | rutorrent | `/rutorrent/` | ☐ | ☐ | | `RUTORRENT_PURGE` | Needs rtorrent; also `box rtx`; runs as the user (`systemctl show -p User swizzin-rutorrent@<user>`); kept settings go to `/root/rutorrent-profiles.kept` and come back at the next install; an API client without `Origin` gets in, a page of another site does not |
 | swizdash | port 8444 | ☐ | ☐ | | `SWIZDASH_PURGE` | Its page installs every app but nginx and letsencrypt, which asks questions: it sends you to SSH for that one; an upgrade whose release does not answer puts the previous one back |
-| vsftpd | FTP 21 | — | ☐ | | | TLS 1.0 refused; 5 wrong passwords in 10 minutes ban the address for 1 hour, on the port `listen_port` gives after a `box update`; passive connections on TCP 32002-32101; box remove deletes the FTP guest too |
+| vsftpd | FTP 21 | — | ☐ | | | TLS 1.0 refused, and a login without TLS; 5 wrong passwords in 10 minutes ban the address for 1 hour, on the port `listen_port` gives after a `box update`; passive connections on TCP 32002-32101; box remove deletes the FTP guest too |
 
 ## Commands that are not about one app
 
