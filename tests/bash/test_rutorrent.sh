@@ -96,10 +96,16 @@ check "with its files" kept "$(cat /srv/kept/master1/settings/file)"
     rm -rf "$r/plugins/"{filemanager,ratiocolor}
     mkdir -p "$r/plugins/old" /srv/new
     touch /srv/new/new "$r/plugins/old/old"
-    _rutorrent_plugin_swap old /srv/new
+    _rutorrent_swap old /srv/new
     check "a plugin replaced" "new old" "$(ls "$r/plugins/old") $(ls /srv/new.old)"
-    check_rc "one whose new copy is missing" 1 _rutorrent_plugin_swap old /srv/nowhere
+    check_rc "one whose new copy is missing" 1 _rutorrent_swap old /srv/nowhere
     check "stays" new "$(ls "$r/plugins/old")"
+    # make <file> <folder>: a new version, whose files only root reads
+    make() { mkdir "$2" && (umask 077 && touch "$2/$1") && [[ $1 != cut ]]; }
+    check_rc "one made aside" 0 _rutorrent_put old make next
+    check "takes its place, readable by all" "next 644" "$(ls "$r/plugins/old") $(stat -c %a "$r/plugins/old/next")"
+    check_rc "one that is cut" 1 _rutorrent_put old make cut
+    check "leaves it, and nothing beside" "next " "$(ls "$r/plugins/old") $(compgen -G '/srv/tmp.*')"
     rm -rf "$r/plugins/old" /srv/new.old
     exit "$fails"
 ) || fails=1
