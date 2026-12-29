@@ -184,7 +184,7 @@ check_local_guard() {
     uid=$(awk '$1 == "UID_MAX" {print $2}' /etc/login.defs)
     echo_log_only "Checking that other local accounts cannot connect to port $2"
     if ! _local_guarded "$2"; then
-        echo_warn "$1 is open to every local account on port $2, no rule keeps them out: run box update"
+        echo_warn "$1 is open to every local account on port $2, no rule keeps them out: run box upgrade nginx"
         return 1
     fi
     # shellcheck disable=SC2016 # $1 is the inner bash's argument

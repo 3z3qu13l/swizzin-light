@@ -24,6 +24,13 @@ curl() {
     esac
 }
 
+# shellcheck disable=SC2034 # read by the functions: not the file of the server this runs on
+jellyfin_xml=/root/network.xml
+check "its address, on its default port" https://127.0.0.1:8920 "$(_jellyfin_api)"
+echo '<NetworkConfiguration><InternalHttpsPort>18920</InternalHttpsPort><BaseUrl>/media</BaseUrl></NetworkConfiguration>' >/root/network.xml
+check "on the one of its settings" https://127.0.0.1:18920/media "$(_jellyfin_api)"
+jellyfin_xml=/root/none.xml
+
 swizdb set jellyfin/new yes
 wizard=false
 check_rc "a first install" 0 jellyfin_finish_wizard
