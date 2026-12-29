@@ -1,6 +1,0 @@
-#!/bin/bash
-# debug <service>: follows a service journal in colour (loaded for root by /etc/profile.d/swizzin-debug.sh, see update/debug.sh)
-
-debug() {
-    journalctl -e -u "${1}" | ccze -Ao nolookups
-}

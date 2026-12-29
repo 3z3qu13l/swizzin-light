@@ -37,7 +37,7 @@ _process_apt_args() {
                 ;;
             --no-recommends)
                 _apt_no_recommends=true
-                echo_log_only "Info: APT will NOT install recommends" >> "$log"
+                echo_log_only "Info: APT will NOT install recommends"
                 ;;
             -*)
                 echo_error "Error: Invalid option: $1"
@@ -153,7 +153,7 @@ _apt_update() {
         _apt_logcheck "$rc"
         echo_progress_done
     else
-        echo_log_only " Apt sufficiently up to date, skipping" >> "$log"
+        echo_log_only " Apt sufficiently up to date, skipping"
     fi
 }
 export -f _apt_update

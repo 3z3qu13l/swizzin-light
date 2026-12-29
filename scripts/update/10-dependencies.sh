@@ -23,7 +23,7 @@ if [[ -f $list ]]; then
 fi
 
 # required GLOBAL SWIZZIN dependencies (NOT application specific ones)
-dependencies=(whiptail git sudo curl ca-certificates rsyslog fail2ban openssl acl vnstat build-essential jq python3 iproute2 gnupg cracklib-runtime unzip ccze cron logrotate)
+dependencies=(whiptail git sudo curl ca-certificates rsyslog fail2ban openssl acl vnstat build-essential jq python3 iproute2 gnupg cracklib-runtime unzip cron logrotate)
 
 apt_install "${dependencies[@]}"
 # for fail2ban's bans and the local firewall. Masked: its own unit, started, would load /etc/nftables.conf, which flushes every
