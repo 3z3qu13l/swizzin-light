@@ -29,7 +29,7 @@ What "a fresh install that succeeds" does not show. Pick the families the change
 
 ## 4. Access
 
-- [ ] From another machine: only 22, 21, 80, 443, 8444 and the clients' peer ports answer.
+- [ ] From another machine: only 22, 21, 80, 443, 8444 and the clients' peer ports answer, and one of 32002 to 32101 during an FTP transfer.
 - [ ] Without a login: 401 on every protected path, bare path included.
 - [ ] As an ordinary account of the server (`useradd`, not `nobody`, a system one): the apps' local ports are refused, after a reboot too.
 - [ ] `box chpasswd`: the old password no longer opens anything.
