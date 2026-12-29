@@ -21,6 +21,7 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 - Jellyfin's nginx config includes `snippets/proxy-app.conf` like the other apps: Jellyfin gets the address the browser asked for as `Host`, and uploads have no size limit.
 - Jellyfin's admin has a password of its own, made by the install and kept in `/root/.jellyfin.info`, no longer the user's, which opens SSH and sudo: the login of Jellyfin is open to the Internet. `box chpasswd` does not change it. A Jellyfin already installed keeps its login, without that file: if it is still the user's password, change it in Jellyfin's settings.
 - `box upgrade rtorrent` and `box upgrade qbittorrent` end at once when the version swizzin builds is installed and runs. `RTORRENT_REBUILD=yes` and `LIBTORRENT_REBUILD=yes` build it again, as a patch of yours in `/root` does for rTorrent.
+- `box upgrade --all` says that Jellyfin and Node.js are upgraded by apt, and the README too.
 - When a new rTorrent or qBittorrent does not start, `box upgrade` prints the command that puts the former one back. The README said it was put back.
 - Passwords cannot start or end with a space: FileBrowser Quantum refused them, and kept the old one.
 - `box install letsencrypt` stops on a value of `LE_DEFAULTCONF`, `LE_BOOL_CF` or `LE_CF_ZONEEXISTS` other than yes and no, which it read as no.

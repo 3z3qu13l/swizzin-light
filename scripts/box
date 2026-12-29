@@ -363,10 +363,19 @@ function _upgrade() {
             bash /usr/local/bin/swizzin/upgrade/"$app".sh || failed+=("$app")
         fi
     done
+    [[ ${arg[1]} != --all ]] || _upgraded_by_apt
     if ((${#failed[@]})); then
         echo_error "Not upgraded: ${failed[*]}"
         return 1
     fi
+}
+
+# _upgraded_by_apt: says, for box upgrade --all, which apps have their upgrades from an apt repository of their own
+function _upgraded_by_apt() {
+    local by_apt=
+    [[ ! -f /install/.jellyfin.lock ]] || by_apt=Jellyfin
+    [[ ! -f /install/.swizdash.lock ]] || by_apt+=${by_apt:+ and }Node.js
+    [[ -z $by_apt ]] || echo_info "Not upgraded by box, but by apt, with the rest of the system: ${by_apt}. Run apt update && apt upgrade"
 }
 
 # _upgradable: prints the installed apps box upgrade --all upgrades, and says on stderr which ones it leaves
@@ -415,7 +424,7 @@ HELP
     _help_item install "Installs one or more packages, nginx first when it is missing" "Example: box install rtorrent rutorrent (or box it)"
     _help_item remove "Removes one or more packages" "Example: box remove vsftpd (or box rm)"
     _help_item upgrade "Updates swizzin first (with --dev: without git), as box update does, but its update scripts run only when it changed since they last ran, or for nginx and --all. Then runs the associated upgrade script." \
-        "Example: box upgrade rutorrent" "--all upgrades every installed package except rtorrent, qbittorrent and nginx"
+        "Example: box upgrade rutorrent" "--all upgrades every installed package except rtorrent, qbittorrent and nginx, and Jellyfin and Node.js, which apt upgrades"
     _help_item chpasswd "Changes the password of the swizzin user, everywhere swizzin set it" \
         "Without a terminal: BOX_PASSWORD=<password> box chpasswd <username>"
     _help_item fix-downloads "Makes files moved into the download folders openable from the web again (a moved file keeps its own permissions)"
