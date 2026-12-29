@@ -46,7 +46,7 @@ function _nginx_conf_sum() {
 }
 
 function update_nginx() {
-    local php_before nginx_before
+    local php_before nginx_before stale
     #shellcheck source=sources/functions/nginx
     . /etc/swizzin/sources/functions/nginx
     php_before=$(_nginx_conf_sum /etc/php)
@@ -63,8 +63,7 @@ function update_nginx() {
     # the header loads the theme with its version in the URLs
     if ! grep -qs "?v=${fancyindex_version}\"" /srv/fancyindex/flat-theme/header.html; then
         echo_progress_start "Updating fancyindex theme"
-        # the snippet keeps the former theme until the new one is in place
-        download_theme && cat_config
+        download_theme
         echo_progress_done
     fi
 
@@ -86,6 +85,11 @@ function update_nginx() {
             echo_warn "nginx refused its config (above) and was not reloaded: fix it, then run systemctl reload nginx"
         fi
     fi
+
+    # not written again here: what the admin changed in them would go
+    stale=$(nginx_confs_stale | paste -sd ,)
+    [[ -z $stale ]] ||
+        echo_warn "These nginx configs are not the ones swizzin writes now: ${stale//,/, }. box upgrade nginx writes them again, without what you changed in them"
 }
 
 if [[ -f /install/.nginx.lock ]]; then update_nginx; fi

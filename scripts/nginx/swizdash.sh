@@ -13,8 +13,8 @@ if [[ -z $listen_port ]] && ! swizdb get swizdash/nginx-port > /dev/null 2>&1 &&
 fi
 listen_port=$(nginx_own_port swizdash "$listen_port")
 
-# written again from swizdash's own token when it is missing
-if [[ ! -s /etc/nginx/swizdash-token.conf ]]; then
+# written again from swizdash's own token when it is missing, but for nginx_confs_stale
+if [[ ! -s /etc/nginx/swizdash-token.conf && -z $SWIZZIN_NGINX_CHECK ]]; then
     #shellcheck source=sources/functions/swizdash
     . /etc/swizzin/sources/functions/swizdash
     swizdash_token

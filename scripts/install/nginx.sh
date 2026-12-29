@@ -66,6 +66,7 @@ if ! nginx_config_ok; then
     echo_error "nginx refused its config (above): fix it, then run box install nginx again"
     exit 1
 fi
+nginx_confs_note "${nginx_base_confs[@]}"
 echo_progress_start "Restarting nginx"
 # several tries within a minute, a port still taken, reach its start limit (nginx_unit_restart)
 systemctl reset-failed nginx 2> /dev/null

@@ -25,7 +25,7 @@ sudo bash tests/bash/run.sh                    # on a test server or any Debian:
 | Script | What it does |
 |---|---|
 | `scripts/install/<app>.sh` | Installs, checks that the app answers (`app_must_start`), then touches `/install/.<app>.lock` once it does (Let's Encrypt has no lock: its install runs again for each name). Runs again after a failure at any step, and over kept data |
-| `scripts/nginx/<app>.sh` | Writes `/etc/nginx/apps/<app>.conf` with `nginx_app_conf`. `box upgrade nginx` runs it again |
+| `scripts/nginx/<app>.sh` | Writes `/etc/nginx/apps/<app>.conf` with `nginx_app_conf`. `box upgrade nginx` runs it again, and `box update` runs it to compare only (`nginx_confs_stale`): it changes nothing but through `nginx_app_conf` and `nginx_rewrite_stopped` |
 | `scripts/upgrade/<app>.sh` | Puts the former version back when the new one does not answer (`release_swap`), or says why not on a `# no-rollback:` line. rTorrent and qBittorrent give the command that does it (`build_restart`) |
 | `scripts/remove/<app>.sh` | Asks before deleting data (`ask_purge`), undoes all the install did, deletes the lock last. Exits 10 when the admin answers no |
 | `scripts/tests/<app>.sh` | `box test`: the unit, the port, the page, and that a request without the login is refused |
