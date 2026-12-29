@@ -14,7 +14,7 @@ sudo bash tests/bash/run.sh                    # on a test server or any Debian:
 
 - pre-commit runs shfmt, shellcheck (every level, following the sourced files), ruff, mypy, the shebang check, `check_units.py` (a unit hides the user's SSH and GPG keys and has a sandbox, or says why not) and `check_apps.py` (an app has the protections of the others, or says why not). It reads the files git tracks: add a new one first.
 - Fix the code rather than silence shellcheck. A `# shellcheck disable=SCxxxx` goes on the command, with the reason, for a false positive only.
-- `tests/bash` runs the bash functions that carry the security as root, in a mount namespace of its own, on throwaway copies of `/etc` and `/home`. Add a case there with a change to one of them.
+- `tests/bash` runs the bash functions that carry the security as root, in a mount and a network namespace of its own, on throwaway copies of `/etc` and `/home`. Add a case there with a change to one of them. `test_real_tools.sh` gives the nginx confs, the firewall rules and the units of all the apps to the real nginx, nft and systemd: a new app goes in it. It needs `apt install nginx libnginx-mod-http-fancyindex nftables`.
 - `tests/python/test_sourced.py` fails when a script calls a helper without reading its file: bash only says so on the server, and goes on.
 - The hooks are pinned by commit: `pre-commit autoupdate --freeze` moves them, then `pre-commit==` in `.github/workflows/lint.yml`. The runner image is fixed too.
 
