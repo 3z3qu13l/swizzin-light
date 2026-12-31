@@ -43,7 +43,7 @@ The rules every script follows (privileges, races, upgrades, protections) are in
 - `ask`: `ask`, `ask_purge`, and `checklist` for a menu with several choices.
 - `files`: `write_if_changed` for a config swizzin writes whole, out of the home.
 - `users`: `_as_user`, `_rewrite_file`, `_write_user_file`, `_keep_user_conf`, `_set_aside` for anything root reads or writes in the home.
-- `utils`: `wait_http`, `unit_sandbox`, `unit_hide_keys`, `while_stopped`, `restart_checked`, `remove_unit`, `apt_remove_stopped`, `remove_app`, `build_prepare` (after `check_swap_on`, for the memory), `root_own_tree`. `units`: `app_unit`; `unit_text` and `unit_write` for a unit that runs as the user, printed by the app's `<app>_unit`, which `box update` compares with the installed one (`unit_update`).
+- `utils`: `wait_http`, `unit_sandbox`, `unit_hide_keys`, `unit_syscall_limits`, `while_stopped`, `restart_checked`, `remove_unit`, `apt_remove_stopped`, `remove_app`, `build_prepare` (after `check_swap_on`, for the memory), `root_own_tree`. `units`: `app_unit`; `unit_text` and `unit_write` for a unit that runs as the user, printed by the app's `<app>_unit`, which `box update` compares with the installed one (`unit_update`).
 - `releases`: `release_fetch` for every download, which checks it (a sha256, or `digest` for the one GitHub gives); `release_swap`.
 - `nginx`: `nginx_app_conf`, `nginx_edit_confs`, `nginx_login_limit`; `include snippets/proxy-app.conf` in a location that proxies to an app.
 - `firststart`: `firststart_offline` keeps an app that starts without a login off the network until it has one.

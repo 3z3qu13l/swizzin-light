@@ -250,6 +250,19 @@ function unit_hide_keys() {
         "InaccessiblePaths=-$home/.ssh -$home/.gnupg -/run/user" "BindPaths=-$home/.config -$home/.local" "ReadOnlyPaths=${closed# }"
 }
 
+# unit_syscall_limits: prints the [Service] lines that limit what a service, and all it starts, can ask of the kernel: the
+# system calls common services make, IP and local sockets (netlink too, which gives the server's own addresses), no namespace,
+# real-time priority or 32-bit program, nothing on the clock, the hostname or the kernel's log.
+# A call outside the list fails (EPERM) instead of killing the service: some programs try calls they can do without (Node, the
+# pkey_* of memory protection keys, in no group), and systemd before 255 also kills on a call newer than itself (Debian 12).
+# A SystemCallFilter= line after these adds calls to the list. MemoryDenyWriteExecute stays out: the JIT compilers of Node, and
+# of the regular expressions of Qt and PHP, need such memory
+function unit_syscall_limits() {
+    printf '%s\n' ProtectKernelLogs=yes ProtectHostname=yes ProtectClock=yes RestrictRealtime=yes RestrictNamespaces=yes \
+        SystemCallArchitectures=native SystemCallFilter=@system-service SystemCallErrorNumber=EPERM \
+        "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK"
+}
+
 # remove_unit <unit>...: stops and disables each unit (a service, unless it has another type's suffix: app.timer; an
 # instance, app@user, goes with its template), clears its failed state, deletes its file, then
 # reloads systemd once. The admin's drop-ins stay

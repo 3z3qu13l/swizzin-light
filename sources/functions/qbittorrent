@@ -174,7 +174,7 @@ function qbittorrent_build() {
 # qbittorrent_unit: prints its unit. It saves the state of each torrent when it stops, minutes with thousands of them or on a
 # slow disk: killed before the end, it checks them all again
 function qbittorrent_unit() {
-    unit_text %i "qBittorrent-nox for %i" /usr/bin/qbittorrent-nox TimeoutStopSec=300
+    unit_text %i "qBittorrent-nox for %i" /usr/bin/qbittorrent-nox TimeoutStopSec=300 "$(unit_syscall_limits)"
 }
 
 # qbittorrent_config <user>: writes the config of the user's qBittorrent, on a free port of 127.0.0.1, with their swizzin
