@@ -11,3 +11,4 @@ $L['RTORRENT'] = 'rTorrent is a quick and efficient BitTorrent client written in
 $L['RUTORRENT'] = 'A web interface for rTorrent, overflowing with functionality and plugin extensibility.';
 $L['SWIZDASH'] = 'A modern web dashboard to start, stop, install and monitor your apps and your server.';
 $L['VSFTPD'] = 'An FTP server to access your files remotely, over TLS.';
+$L['WIREGUARD'] = 'A VPN from your phone and your computer to this server.';

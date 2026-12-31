@@ -355,3 +355,9 @@ function app_must_start() {
 function server_ip() {
     ip route get 1 | sed -n 's/^.*src \([0-9.]*\) .*$/\1/p'
 }
+
+# ip_private <IPv4 address>: true for one the internet does not lead to, as the server's own is behind a NAT (a home router, some
+# hosts)
+function ip_private() {
+    [[ $1 =~ ^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2[0-9]|3[01])|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7]))\. ]]
+}

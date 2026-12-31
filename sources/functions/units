@@ -8,6 +8,7 @@ function app_unit() {
     case $1 in
         rtorrent | qbittorrent) echo "$1@$(_get_master_username)" ;;
         filebrowserquantum | jellyfin | nginx | swizdash | vsftpd) echo "$1" ;;
+        wireguard) echo wg-quick@wg-swizzin ;;
         *) ;;
     esac
 }

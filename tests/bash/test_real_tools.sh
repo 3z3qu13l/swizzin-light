@@ -40,7 +40,7 @@ touch /install/.{nginx,rutorrent,qbittorrent,filebrowserquantum,jellyfin,swizdas
 . /etc/swizzin/sources/functions/localguard
 # shellcheck source=sources/functions/rutorrent
 . /etc/swizzin/sources/functions/rutorrent
-for file in php fancyindex letsencrypt firststart rtorrent qbittorrent filebrowserquantum swizdash; do
+for file in php fancyindex letsencrypt firststart rtorrent qbittorrent filebrowserquantum swizdash wireguard; do
     # shellcheck source=/dev/null
     . "/etc/swizzin/sources/functions/$file"
 done
@@ -119,6 +119,7 @@ _as_user master1 sed -i 's/port: .*/port: 10600/' "$fbq"
 
 check_rc "nft takes the rules of the apps' local ports" 0 local_guard_update
 check "for each of them" "8096 8920 10500 10600" "$(grep -oP 'dport \K[0-9]+(?= reject)' "$local_guard_file" | sort -n | paste -sd ' ')"
+check_rc "nft takes the rules of the VPN" 0 nft -c -f - <<<"$(_wireguard_rules)"
 nft() { :; }
 firststart_guard jellyfin 8096 8920
 unset -f nft

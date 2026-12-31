@@ -26,6 +26,16 @@ _box_user() {
     cut -d: -f1 /root/.master.info 2> /dev/null
 }
 
+# _box_devices: the devices of the VPN, nothing for an account that cannot read their folder
+_box_devices() {
+    local device
+    for device in /etc/wireguard/swizzin-devices/*.conf; do
+        [[ -f $device ]] || continue
+        device=${device##*/}
+        echo "${device%.conf}"
+    done
+}
+
 _command_complete() {
     local cur sub_cmd
     cur=${COMP_WORDS[COMP_CWORD]}
@@ -33,7 +43,7 @@ _command_complete() {
 
     case ${COMP_CWORD} in
         1)
-            mapfile -t COMPREPLY < <(compgen -W "install remove chpasswd fix-downloads media-access ftp-guest update upgrade test logs status rtx list uninstall help" -- "${cur}")
+            mapfile -t COMPREPLY < <(compgen -W "install remove chpasswd fix-downloads media-access ftp-guest wireguard update upgrade test logs status rtx list uninstall help" -- "${cur}")
             ;;
         *)
             case ${sub_cmd} in
@@ -57,6 +67,13 @@ _command_complete() {
                         mapfile -t COMPREPLY < <(compgen -W "add remove passwd" -- "${cur}")
                     elif [[ ${COMP_WORDS[2]} == add ]]; then
                         mapfile -t COMPREPLY < <(compgen -W "--expiresInDays --uploadAllowed" -- "${cur}")
+                    fi
+                    ;;
+                wireguard)
+                    if ((COMP_CWORD == 2)); then
+                        mapfile -t COMPREPLY < <(compgen -W "add remove show list" -- "${cur}")
+                    elif [[ $COMP_CWORD == 3 && ${COMP_WORDS[2]} =~ ^(remove|show)$ ]]; then
+                        mapfile -t COMPREPLY < <(compgen -W "$(_box_devices)" -- "${cur}")
                     fi
                     ;;
                 logs)

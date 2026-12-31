@@ -1,0 +1,277 @@
+#!/bin/bash
+# WireGuard helpers: the VPN that leads the user's devices to this server, and to nothing else, and these devices (box wireguard).
+# An interface of its own: the admin's tunnels (wg0...) are left alone
+
+# nginx_main_host, and the helpers of utils
+#shellcheck source=sources/functions/nginx
+. /etc/swizzin/sources/functions/nginx
+
+wireguard_if=wg-swizzin
+# shellcheck disable=SC2034 # read by the scripts that source this file
+wireguard_unit=wg-quick@$wireguard_if
+wireguard_conf=/etc/wireguard/$wireguard_if.conf
+# <device>.conf: what goes on each device, its private key included, which is nowhere else on the server
+wireguard_devices_dir=/etc/wireguard/swizzin-devices
+# what the tunnel lets through (_wireguard_rules), loaded by wg-quick before it is up
+wireguard_rules=/etc/wireguard/$wireguard_if.nft
+
+# _wireguard_setting <key>: prints the first value the server's config gives that key of [Interface], such as ListenPort
+function _wireguard_setting() {
+    sed -nE "/^\[Peer\]/q; s/^$1 *= *([^ ,#]+).*/\1/p" "$wireguard_conf" 2> /dev/null | head -n 1
+}
+
+# _wireguard_port_free <port>: true when nothing uses this UDP port, nor the config of a tunnel of the admin's, which may be stopped
+function _wireguard_port_free() {
+    [[ -z $(ss -Hlun "sport = :$1") ]] && ! grep -qisE "^[[:space:]]*ListenPort[[:space:]]*=[[:space:]]*$1([^0-9]|\$)" /etc/wireguard/*.conf
+}
+
+# _wireguard_net: prints the first three numbers of a random /24, in 10.0.0.0/8 or, when the server uses all of it, in
+# 192.168.0.0/16, that none of its addresses and routes is in or covers. Fails without one
+function _wireguard_net() {
+    local net i
+    for ((i = 0; i < 200; i++)); do
+        net=10.$((RANDOM % 256)).$((RANDOM % 256))
+        ((i < 100)) || net=192.168.$((RANDOM % 256))
+        # not the default route, which a VPN client writes as 0.0.0.0/1
+        [[ -z $(
+            ip -4 -o addr show to "$net.0/24"
+            ip -4 route show table all root "$net.0/24"
+            ip -4 route show table all match "$net.0/24" | grep -vE '^([a-z]+ )?(default|0\.0\.0\.0/)'
+        ) ]] || continue
+        echo "$net"
+        return 0
+    done
+    return 1
+}
+
+# _wireguard_rules: prints the firewall of the tunnel, as nft reads it. The server answers the devices, and starts nothing towards
+# them: a hacked app would reach what the user's computer opens to its own network. UDP has no first packet to know: root's alone
+# goes. Nothing is passed on between a device and another one or the Internet, whatever Docker does to the server's forwarding.
+# Without ct state, which would have the kernel track each peer of the torrents (docs/server-tuning.md)
+function _wireguard_rules() {
+    cat << RULES
+# Written by swizzin (box install wireguard): edits here are lost
+table inet swizzin_wireguard
+delete table inet swizzin_wireguard
+table inet swizzin_wireguard {
+    chain output {
+        type filter hook output priority filter; policy accept;
+        oifname != "${wireguard_if}" accept
+        tcp flags & (syn | ack) == syn reject with tcp reset
+        meta l4proto { tcp, icmp } accept
+        meta skuid 0 accept
+        drop
+    }
+    chain forward {
+        type filter hook forward priority filter; policy accept;
+        iifname "${wireguard_if}" drop
+        oifname "${wireguard_if}" drop
+    }
+}
+RULES
+}
+
+# wireguard_guarded: true when these rules are loaded
+function wireguard_guarded() {
+    nft list table inet swizzin_wireguard 2> /dev/null | grep -qF "iifname \"$wireguard_if\" drop"
+}
+
+# wireguard_port_check: ends the script when WIREGUARD_PORT, which a new config takes, is not a free UDP port
+function wireguard_port_check() {
+    [[ -n $WIREGUARD_PORT && ! -f $wireguard_conf ]] || return 0
+    _valid_port "$WIREGUARD_PORT" && _wireguard_port_free "$((10#$WIREGUARD_PORT))" && return 0
+    echo_error "WIREGUARD_PORT must be a free UDP port, not ${WIREGUARD_PORT}"
+    exit 1
+}
+
+# wireguard_conf_write: writes the tunnel's rules, and the server's config, with a new key, on WIREGUARD_PORT, else on the first
+# free UDP port from 51820. The config a removal or a failed install left stays, with its devices. Ends the script when it cannot
+function wireguard_conf_write() {
+    local port=$WIREGUARD_PORT net key
+    install -d -m 700 /etc/wireguard && write_if_changed "$wireguard_rules" "$(_wireguard_rules)" 600 || exit 1
+    if [[ -f $wireguard_conf ]]; then
+        echo_info "The keys and devices in /etc/wireguard are used again"
+        [[ -z $port || $port == "$(_wireguard_setting ListenPort)" ]] ||
+            echo_warn "WIREGUARD_PORT is not used: the devices know port $(_wireguard_setting ListenPort)"
+        return 0
+    fi
+    wireguard_port_check
+    if [[ -n $port ]]; then
+        port=$((10#$port))
+    else
+        for port in {51820..51919}; do
+            _wireguard_port_free "$port" && break
+        done
+    fi
+    if ! net=$(_wireguard_net); then
+        echo_error "No private network is free for the VPN: the routes of this server cover them all (ip route)"
+        exit 1
+    fi
+    # PreUp: without its rules, the tunnel does not start. PostUp: the same for what is passed on, should another program empty them
+    key=$(wg genkey) && write_if_changed "$wireguard_conf" "# Written by swizzin (box install wireguard), once: your changes stay. box wireguard adds and removes the devices
+[Interface]
+Address = ${net}.1/24
+ListenPort = ${port}
+PrivateKey = ${key}
+PreUp = nft -f ${wireguard_rules}
+PostUp = sysctl -q -w net.ipv4.conf.%i.forwarding=0" 600 && return 0
+    echo_error "Could not write ${wireguard_conf}"
+    exit 1
+}
+
+# wireguard_up: true when the interface has the address of its config and listens on its port
+function wireguard_up() {
+    local address port
+    address=$(_wireguard_setting Address)
+    port=$(_wireguard_setting ListenPort)
+    [[ -n $address && $(ip -4 -o addr show dev "$wireguard_if" 2> /dev/null) == *" $address "* ]] &&
+        [[ -n $port && $(wg show "$wireguard_if" listen-port 2> /dev/null) == "$port" ]]
+}
+
+# wireguard_server: prints the server's address in the VPN
+function wireguard_server() {
+    local address
+    address=$(_wireguard_setting Address)
+    echo "${address%/*}"
+}
+
+# wireguard_endpoint_keep: records WIREGUARD_ENDPOINT, when it is set, for the devices added from now on. Ends the script when it is
+# neither a host name nor an address
+function wireguard_endpoint_keep() {
+    local valid='^([A-Za-z0-9][A-Za-z0-9.-]*|\[[0-9A-Fa-f:.]+\])$'
+    [[ -n $WIREGUARD_ENDPOINT ]] || return 0
+    if [[ ! $WIREGUARD_ENDPOINT =~ $valid ]]; then
+        echo_error "WIREGUARD_ENDPOINT must be a host name or an address, without a port, an IPv6 one in brackets: ${WIREGUARD_ENDPOINT}"
+        exit 1
+    fi
+    swizdb set wireguard/endpoint "$WIREGUARD_ENDPOINT"
+}
+
+# _wireguard_endpoint: prints where the devices reach the server: what wireguard_endpoint_keep recorded, else the main site's host name
+# when it leads here, else the server's address
+function _wireguard_endpoint() {
+    local host own
+    swizdb get wireguard/endpoint 2> /dev/null && return 0
+    own=$(server_ip)
+    host=$(nginx_main_host)
+    # a name behind a proxy such as Cloudflare's, which passes no UDP, leads elsewhere. Behind a NAT, the server cannot tell
+    if [[ $host == _ ]] || ! { ip_private "$own" || getent ahostsv4 "$host" | cut -d' ' -f1 | grep -qxF -- "$own"; }; then
+        host=$own
+    fi
+    [[ -n $host ]] && echo "$host"
+}
+
+# wireguard_devices: prints "<device> <its public key> <its address>" for each device of the server's config
+function wireguard_devices() {
+    awk '/^# device / {name = $3}
+        /^$/ {name = ""}
+        name && $1 == "PublicKey" {key = $3}
+        name && $1 == "AllowedIPs" {sub(/\/.*/, "", $3); print name, key, $3}' "$wireguard_conf" 2> /dev/null
+}
+
+# _wireguard_conf_set <device> [<lines>]: takes the device's paragraph out of the server's config, up to the next empty line, and puts
+# these lines at its end. Fails, the former config left whole, when it cannot
+function _wireguard_conf_set() {
+    local conf
+    conf=$(sed "/^# device $1\$/,/^\$/d" "$wireguard_conf") && [[ -n $conf ]] || return 1
+    [[ -z $2 ]] || conf+=$'\n\n'$2
+    write_if_changed "$wireguard_conf" "$conf" 600
+}
+
+# _wireguard_apply: has the tunnel take the devices of its config, without cutting the others. One that is stopped does at its start
+function _wireguard_apply() {
+    local conf
+    # not whether its unit runs: wg-quick may have started it by hand
+    wg show "$wireguard_if" > /dev/null 2>&1 || return 0
+    # read first: from an empty config, wg would drop every device. Its errors are not logged: they quote the key it refuses
+    conf=$(wg-quick strip "$wireguard_if" 2> /dev/null) && [[ -n $conf ]] && wg syncconf "$wireguard_if" /dev/stdin <<< "$conf" 2> /dev/null
+}
+
+# wireguard_device_known <device>: true for a device of the server's config, or one whose removal or addition was cut
+function wireguard_device_known() {
+    grep -qsxF "# device $1" "$wireguard_conf" || [[ -f $wireguard_devices_dir/$1.conf ]]
+}
+
+# wireguard_device_add <device>: makes its keys, gives it the first free address, and lets it in at once. Ends the script, with
+# nothing of the device left, when it cannot, and when it is there already
+function wireguard_device_add() {
+    local device=$1 endpoint port net number key public shared server
+    if grep -qsxF "# device $device" "$wireguard_conf" && [[ -f $wireguard_devices_dir/$device.conf ]]; then
+        echo_error "${device} is already a device: box wireguard show ${device}, or remove it first for new keys"
+        exit 1
+    fi
+    wireguard_endpoint_keep
+    net=$(wireguard_server)
+    net=${net%.*}
+    port=$(_wireguard_setting ListenPort)
+    if [[ -z $net || -z $port ]] || ! endpoint=$(_wireguard_endpoint); then
+        echo_error "${wireguard_conf} has no Address or no ListenPort, or the server no address: give the server's with WIREGUARD_ENDPOINT"
+        exit 1
+    fi
+    for ((number = 2; number < 255; number++)); do
+        grep -qE "^AllowedIPs *=(.*[ ,])?${net//./\\.}\.${number}/" "$wireguard_conf" || break
+    done
+    if ((number == 255)); then
+        echo_error "The VPN has no address left: remove a device first"
+        exit 1
+    fi
+    # a Ctrl-C or a lost session would leave it in the config and not in the tunnel, where nothing would add it again
+    trap '' INT HUP TERM
+    if key=$(wg genkey) && public=$(wg pubkey <<< "$key") && shared=$(wg genpsk) && server=$(_wireguard_setting PrivateKey | wg pubkey) &&
+        install -d -m 700 "$wireguard_devices_dir" &&
+        # the server's address alone: all the rest of the device's traffic goes its usual way
+        write_if_changed "$wireguard_devices_dir/$device.conf" "[Interface]
+PrivateKey = ${key}
+Address = ${net}.${number}/32
+
+[Peer]
+PublicKey = ${server}
+PresharedKey = ${shared}
+Endpoint = ${endpoint}:${port}
+AllowedIPs = ${net}.1/32" 600 &&
+        _wireguard_conf_set "$device" "# device ${device}
+[Peer]
+PublicKey = ${public}
+PresharedKey = ${shared}
+AllowedIPs = ${net}.${number}/32" && _wireguard_apply; then
+        if ip_private "$endpoint"; then
+            echo_warn "${device} connects to ${endpoint}, a private address: from your own network only. For the public one, remove it, then: WIREGUARD_ENDPOINT=<name or address> box wireguard add ${device}"
+        elif ip_private "$(server_ip)" && ! swizdb get wireguard/endpoint > /dev/null 2>&1; then
+            echo_warn "${device} connects to ${endpoint}. Behind a router, this server cannot check that this name leads to it: one that goes through a proxy, as Cloudflare's, does not work. For another one, remove ${device}, then: WIREGUARD_ENDPOINT=<name or address> box wireguard add ${device}"
+        fi
+        return 0
+    fi
+    wireguard_device_remove "$device" || rm -f "$wireguard_devices_dir/$device.conf"
+    echo_error "Could not add ${device}: is the disk full, or a line of ${wireguard_conf} wrong?"
+    exit 1
+}
+
+# wireguard_device_remove <device>: closes the VPN to it at once and deletes its keys. Fails when it may still get in; run again, it goes on
+function wireguard_device_remove() {
+    _wireguard_conf_set "$1" && _wireguard_apply && rm -f "$wireguard_devices_dir/$1.conf"
+}
+
+# wireguard_device_show <device>: shows its config as a QR code for a phone's camera, on a terminal only and never in $log: the
+# device's key is in it. Then where its file is
+function wireguard_device_show() {
+    local file=$wireguard_devices_dir/$1.conf
+    if [[ ! -f $file ]]; then
+        echo_error "${file} is missing: box wireguard remove ${1}, then add it again"
+        exit 1
+    fi
+    if [[ -t 1 ]]; then
+        qrencode -t ansiutf8 < "$file"
+        echo_info "On a phone, scan it with the WireGuard app. It holds the key of ${1}: show it to nobody"
+    fi
+    echo_info "On a computer, import this file in WireGuard: ${file}"
+}
+
+# wireguard_list: prints each device, its address in the VPN and when it was last there
+function wireguard_list() {
+    local device key address seen
+    while read -r device key address; do
+        seen=$(wg show "$wireguard_if" latest-handshakes 2> /dev/null | awk -v key="$key" '$1 == key {print $2}')
+        if [[ $seen =~ ^[1-9][0-9]*$ ]]; then seen="last seen $(date -d "@$seen" '+%F %R')"; else seen="not seen since the VPN started"; fi
+        printf '%-16s %-16s %s\n' "$device" "$address" "$seen"
+    done < <(wireguard_devices)
+}
