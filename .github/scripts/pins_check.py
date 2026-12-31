@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Compares the versions swizzin pins with the newest upstream releases, and checks that the pinned git tags still
-point at their recorded commit and that the pinned archives still have their sha256. Prints one Markdown line per
-finding (nothing when all is current), for the weekly pins-check workflow. Run from the repository root; GITHUB_TOKEN,
-when set, raises the GitHub API rate limit."""
+point at their recorded commit and that the pinned archives and signing keys still have their sha256. Prints one
+Markdown line per finding (nothing when all is current), for the weekly pins-check workflow. Run from the repository
+root; GITHUB_TOKEN, when set, raises the GitHub API rate limit."""
 
 import hashlib
 import json
@@ -101,7 +101,8 @@ def sha256(url: str) -> str:
 
 
 def archives() -> dict[str, tuple[str, str]]:
-    """The archives swizzin downloads at a pinned version: their name, address and pinned sha256."""
+    """The archives swizzin downloads at a pinned version, and the signing keys of its apt repositories: their name,
+    address and pinned sha256."""
     functions = "sources/functions/"
     qb, rt, github = f"{functions}qbittorrent", f"{functions}rtorrent", "https://github.com"
     rakshasa = pinned(rt, "rtorrent_version")
@@ -136,6 +137,12 @@ def archives() -> dict[str, tuple[str, str]]:
             pinned(f"{functions}swizdash", "swizdash_sha256"),
         ),
     }
+    for name, file, var in (
+        ("signing key of Jellyfin", "jellyfin", "jellyfin_key"),
+        ("signing key of NodeSource", "npm", "nodesource_key"),
+    ):
+        path = f"{functions}{file}"
+        found[name] = (pinned(path, f"{var}_url"), pinned(path, f"{var}_sha256"))
     for name, repo, var in (
         ("qt6-swizzin", "qt6_crossbuild", "qt_swizzin"),
         ("zlib-ng", "zlib-ng-crossbuild", "zlib_ng"),
@@ -272,7 +279,7 @@ def main() -> int:
         sums = dict(zip(pins, pool.map(sha256, [url for url, _ in pins.values()]), strict=True))
     for name, (url, want) in pins.items():
         if sums[name] != want:
-            findings.append(f"- **{name}**: [its archive]({url}) no longer has the pinned sha256: installs are refused")
+            findings.append(f"- **{name}**: [its file]({url}) no longer has the pinned sha256: installs are refused")
 
     print("\n".join(findings))
     return 0

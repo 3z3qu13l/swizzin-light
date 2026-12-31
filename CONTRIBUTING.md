@@ -39,7 +39,7 @@ The rules every script follows (privileges, races, upgrades, protections) are in
 
 `sources/globals.sh` gives every script `color_echo`, `os`, `apt`, `ask`, `files`, `users`, `swizdb` and `swizpy`. A script reads the others itself; `utils` also reads `ports`, `tmp`, `firststart` and `releases`. Each function has its arguments and its effect in the comment above it. The ones to know:
 
-- `apt`: `apt_install`, `apt_remove`, `apt_update`, never raw `apt-get`: they wait for apt's lock and end the script on a failure. `apt_repo_add` for a third-party repository.
+- `apt`: `apt_install`, `apt_remove`, `apt_update`, never raw `apt-get`: they wait for apt's lock and end the script on a failure. `apt_repo_add` for a third-party repository, with the sha256 of its key.
 - `ask`: `ask`, `ask_purge`, and `checklist` for a menu with several choices.
 - `files`: `write_if_changed` for a config swizzin writes whole, out of the home.
 - `users`: `_as_user`, `_rewrite_file`, `_write_user_file`, `_keep_user_conf`, `_set_aside` for anything root reads or writes in the home.
@@ -73,5 +73,6 @@ Root builds or runs these, so a new release reaches a server only once it is cha
 - acme.sh (`sources/functions/letsencrypt`), the fancyindex theme (`sources/functions/fancyindex`), swizdash (`sources/functions/swizdash`): their version and sha256.
 - ruTorrent's third-party plugins (`sources/functions/rutorrent`): `rutorrent_plugin_commit`. Read the changes first, and check that swizzin's patch (`sources/patches/rutorrent`) still applies. `box update` installs them again on the servers.
 - Node.js (`sources/functions/npm`): `nodesource_major`, the newest LTS.
+- The signing keys of the Jellyfin and NodeSource repositories: `jellyfin_key_sha256` (`sources/functions/jellyfin`), `nodesource_key_sha256` (`sources/functions/npm`), and the fingerprint above each. One that changed may be an attack: whoever holds it signs what root installs on every server. Take the new file only once its owner announces the change elsewhere than on the repository's server, even when `gpg --show-keys` names the same key: it leaves out some keys an attacker may have added. A public key server proves nothing: anyone uploads a key there, under any name.
 
 Then the changelog, and a build and `box test` on a VM: Debian 13, and Debian 12 for a change of Qt or zlib-ng.

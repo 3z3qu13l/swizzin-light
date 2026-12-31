@@ -59,7 +59,7 @@ CONFIG
 
 #
 # Add the jellyfin official repository and key to our installation so we can use apt-get to install jellyfin.
-apt_repo_add jellyfin Jellyfin "https://repo.jellyfin.org/debian/jellyfin_team.gpg.key" /usr/share/keyrings/jellyfin-archive-keyring.gpg \
+apt_repo_add jellyfin Jellyfin "$jellyfin_key_url" "$jellyfin_key_sha256" /usr/share/keyrings/jellyfin-archive-keyring.gpg \
     /etc/apt/sources.list.d/jellyfin.list "https://repo.jellyfin.org/debian $(_os_codename) main" 'jellyfin*' || exit 1
 #
 # install jellyfin (it pulls its own jellyfin-ffmpeg) using apt functions.
