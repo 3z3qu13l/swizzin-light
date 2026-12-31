@@ -6,8 +6,10 @@
 #shellcheck source=sources/functions/wireguard
 . /etc/swizzin/sources/functions/wireguard
 
-if [[ $SSH_CONNECTION == *" $(wireguard_server) "* ]]; then
-    echo_warn "You are connected through the VPN: this session is cut when it stops. Connect to the server's public address to see the end"
+# not SSH_CONNECTION, which sudo and su take away
+server=$(wireguard_server)
+if [[ -n $server && -n $(ss -Htn state established src "$server" 2> /dev/null) ]]; then
+    echo_warn "Connections go through the VPN now, and are cut when it stops. If this session is one of them, use the server's public address instead"
 fi
 purge=
 ask_purge wireguard "Delete the keys and the devices of WireGuard? Each device then needs a new config" && purge=1
@@ -34,7 +36,8 @@ fi
 # left when wg-quick could not stop it, its config deleted by hand
 ip link del dev "$wireguard_if" 2> /dev/null
 # not systemctl disable, which does not find the unit once its package is gone
-rm -f "/etc/systemd/system/multi-user.target.wants/$wireguard_unit.service"
+rm -f "/etc/systemd/system/multi-user.target.wants/$wireguard_unit.service" "$wireguard_nft_dropin"
+rmdir "${wireguard_nft_dropin%/*}" 2> /dev/null
 systemctl daemon-reload
 systemctl reset-failed "$wireguard_unit" 2> /dev/null
 nft delete table inet swizzin_wireguard 2> /dev/null

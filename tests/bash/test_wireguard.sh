@@ -117,6 +117,7 @@ check "on the same key" "44 $key" "${#key} $(server PrivateKey)"
 check "on the port the admin's tunnel leaves" 51821 "$(server ListenPort)"
 check "its address in a /24 of its own" yes "$([[ $(server Address) =~ ^10\.[0-9]+\.[0-9]+\.1/24$ ]] && echo yes)"
 check "its rules come before it is up" "nft -f $wireguard_rules" "$(server PreUp)"
+check "and again after nftables empties them" 3 "$(grep -c -- "=-/usr/sbin/nft -f $wireguard_rules$" "$wireguard_nft_dropin")"
 check "nothing goes through the server" "sysctl -q -w net.ipv4.conf.%i.forwarding=0" "$(server PostUp)"
 check "closed to the other accounts" "700 600" "$(stat -c %a /etc/wireguard "$wireguard_conf" | paste -sd ' ')"
 check "without a device" "" "$(devices)"
@@ -212,7 +213,7 @@ check "the VPN runs, with its device" "yes abcdefghijklmno /install/.wireguard.l
 rm "$dir/refuse-apt"
 check_rc "a removal that keeps the devices" 0 drop_app no
 check "stops the tunnel, at boot too" "" "$( (
-    ls "$dir/live" "$dir/rules" "$wireguard_rules" /install/.wireguard.lock
+    ls "$dir/live" "$dir/rules" "$wireguard_rules" "$wireguard_nft_dropin" /install/.wireguard.lock
     find "$wants"
 ) 2>/dev/null)"
 check "and leaves the admin's what it needs" "wireguard-tools $admin" "$(cat "$dir/installed") $(sha256sum /etc/wireguard/wg0.conf)"
@@ -243,6 +244,6 @@ check "a server that uses all of 10.0.0.0/8" 192.168 "$(_wireguard_net | cut -d.
 check "keys were made" yes "$( (($(wc -l <"$dir/keys") > 10)) && echo yes)"
 check "none is in the log, on a command line or in what box prints out of a terminal" "" "$(grep -lFf "$dir/keys" "$log" "$dir/calls" "$dir/out")"
 
-rm -rf "$dir" "$dbdir/wireguard"
+rm -rf "$dir" "$dbdir/wireguard" "$wireguard_nft_dropin"
 
 exit "$fails"

@@ -9,7 +9,7 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 ### Added
 
 - `box ftp-guest add`: an FTP account that only reads the downloads of rTorrent and qBittorrent, for transfers of many files. It has no SSH and can write nothing. `--expiresInDays <days>` ends its access after that many days, `--uploadAllowed` lets it add files to `~/torrents/guest-uploads`, without replacing or deleting any.
-- `box install wireguard`: a VPN from your phone and your computer to the server. `box wireguard add <device>` makes a device and shows its QR code, `remove` closes the VPN to it, `list` shows them. Only what goes to the server passes through it, and no port closes: SSH and the site stay open to the Internet. The server starts no connection to a device, and passes nothing on between two: an app of yours in Docker does not answer at the VPN address, nor does one that talks over UDP, but root's.
+- `box install wireguard`: a VPN from your phone and your computer to the server. `box wireguard add <device>` makes a device and shows its QR code, `remove` closes the VPN to it, `list` shows them. Only what goes to the server passes through it, and no port closes: SSH and the site stay open to the Internet. The server starts no connection to a device, and passes nothing on between two: a port Docker publishes does not answer at the VPN address, nor does an app that uses UDP, unless it runs as root, nor FTP in active mode.
 
 ### Changed
 

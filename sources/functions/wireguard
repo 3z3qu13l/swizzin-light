@@ -14,6 +14,8 @@ wireguard_conf=/etc/wireguard/$wireguard_if.conf
 wireguard_devices_dir=/etc/wireguard/swizzin-devices
 # what the tunnel lets through (_wireguard_rules), loaded by wg-quick before it is up
 wireguard_rules=/etc/wireguard/$wireguard_if.nft
+# has them loaded again each time nftables.service starts or reloads: /etc/nftables.conf flushes every table
+wireguard_nft_dropin=/etc/systemd/system/nftables.service.d/swizzin-wireguard.conf
 
 # _wireguard_setting <key>: prints the first value the server's config gives that key of [Interface], such as ListenPort
 function _wireguard_setting() {
@@ -88,7 +90,12 @@ function wireguard_port_check() {
 # free UDP port from 51820. The config a removal or a failed install left stays, with its devices. Ends the script when it cannot
 function wireguard_conf_write() {
     local port=$WIREGUARD_PORT net key
-    install -d -m 700 /etc/wireguard && write_if_changed "$wireguard_rules" "$(_wireguard_rules)" 600 || exit 1
+    # "-": nftables' own start or stop never fails for it
+    install -d -m 700 /etc/wireguard && write_if_changed "$wireguard_rules" "$(_wireguard_rules)" 600 &&
+        write_if_changed "$wireguard_nft_dropin" "[Service]
+ExecStartPost=-/usr/sbin/nft -f ${wireguard_rules}
+ExecReload=-/usr/sbin/nft -f ${wireguard_rules}
+ExecStopPost=-/usr/sbin/nft -f ${wireguard_rules}" && systemctl daemon-reload || exit 1
     if [[ -f $wireguard_conf ]]; then
         echo_info "The keys and devices in /etc/wireguard are used again"
         [[ -z $port || $port == "$(_wireguard_setting ListenPort)" ]] ||
