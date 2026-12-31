@@ -3,11 +3,15 @@
 
 # The NodeSource major version npm_install sets up, and npm_update moves an older one to
 nodesource_major=26
+# The key NodeSource signs its packages with, which root installs, and its sha256. Its fingerprint:
+# 6F71 F525 2828 41EE DAF8 51B4 2F59 B5F9 9B1B E0B4
+nodesource_key_url=https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key
+nodesource_key_sha256=b42e0321dabdc24e892115da705cf061167eac12a317f23d329862d0aa0a271d
 
 # _nodesource_repo: points apt at NodeSource's Node.js $nodesource_major repository. Returns 1, the former one put back,
 # when it cannot
 function _nodesource_repo() {
-    apt_repo_add nodesource NodeSource https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key /etc/apt/keyrings/nodesource.gpg \
+    apt_repo_add nodesource NodeSource "$nodesource_key_url" "$nodesource_key_sha256" /etc/apt/keyrings/nodesource.gpg \
         /etc/apt/sources.list.d/nodesource.list "https://deb.nodesource.com/node_${nodesource_major}.x nodistro main" nodejs
 }
 

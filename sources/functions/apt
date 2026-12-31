@@ -362,17 +362,25 @@ function _apt_pin() {
 }
 export -f _apt_pin
 
-# _apt_key <url> <file>: downloads a repository signing key, and only a key gpg can read. An empty or HTML keyring next to
-# a source list made every later apt run fail, and with it every box command
+# _apt_key <app name> <url> <sha256> <file>: downloads a repository's signing key, only when it is the file of that sha256: apt
+# takes what any key of the file signed, and root installs it. The whole file, not the fingerprints gpg lists: it leaves out a
+# key without a name, for one, which apt may take all the same. Fails with an error
 function _apt_key() {
-    if curl -fsSL --connect-timeout 15 --max-time 60 "$1" -o "$2.download" >> "$log" 2>&1 && gpg --show-keys "$2.download" > /dev/null 2>> "$log"; then
-        if grep -q -- '-----BEGIN PGP' "$2.download"; then
-            gpg --dearmor --yes -o "$2" "$2.download" >> "$log" 2>&1
-        else
-            cp "$2.download" "$2"
-        fi && chmod 644 "$2" && return 0
+    local app=$1 url=$2 sum=$3 file=$4
+    if ! curl -fsSL --connect-timeout 15 --max-time 60 "$url" -o "$file.download" >> "$log" 2>&1; then
+        echo_error "The ${app} signing key could not be downloaded"
+        return 1
     fi
-    echo_log_only "No valid signing key at $1"
+    if [[ -z $sum ]] || ! sha256sum -c --status <<< "$sum  $file.download"; then
+        echo_error "The signing key ${app} gives is not the one swizzin knows: its packages are not installed. ${app} changed it, and a later version of swizzin (box update) will have the new one, or somebody else did"
+        return 1
+    fi
+    if grep -q -- '-----BEGIN PGP' "$file.download"; then
+        gpg --dearmor --yes -o "$file" "$file.download" >> "$log" 2>&1
+    else
+        cp "$file.download" "$file"
+    fi && chmod 644 "$file" && return 0
+    echo_error "Could not write the ${app} signing key (see $log)"
     return 1
 }
 export -f _apt_key
@@ -385,14 +393,14 @@ function _apt_put() {
 }
 export -f _apt_put
 
-# apt_repo_add <name> <app name> <key URL> <keyring> <source list> "<URL> <suite> <component>..." <package pattern>...:
-# adds a third-party repository, signed with that key, limited to the app's own packages (_apt_pin), and reads
-# its packages, no other source's. When the key cannot be downloaded or apt cannot read the repository (none yet for a new
-# Debian, out of reach), changes nothing and fails with an error: a source apt cannot read makes every box command that uses
-# apt fail, so it is tried aside first, and one cut at any step leaves none
+# apt_repo_add <name> <app name> <key URL> <key sha256> <keyring> <source list> "<URL> <suite> <component>..."
+# <package pattern>...: adds a third-party repository, signed with that key (_apt_key), limited to the app's own packages
+# (_apt_pin), and reads its packages, no other source's. When the key is not that one or apt cannot read the repository (none yet
+# for a new Debian, out of reach), changes nothing and fails with an error: a source apt cannot read makes every box command that
+# uses apt fail, so it is tried aside first, and one cut at any step leaves none
 function apt_repo_add() {
-    local name=$1 app=$2 key=$3 keyring=$4 list=$5 source=$6 tmp arch host rc=1
-    shift 6
+    local name=$1 app=$2 key=$3 sum=$4 keyring=$5 list=$6 source=$7 tmp arch host rc=1
+    shift 7
     # apt reads the key as an account of its own, which cannot enter a TMPDIR of root's (libpam-tmpdir)
     tmp=$(mktemp -d /tmp/swizzin-apt.XXXXXX) || return 1
     chmod 755 "$tmp"
@@ -404,8 +412,8 @@ function apt_repo_add() {
     # this source alone: another one of the server that fails is not this app's fault. any: apt only warns about a
     # server it cannot reach
     # shellcheck disable=SC2154 # log is exported by globals.sh
-    if ! _apt_key "$key" "$tmp/key.gpg"; then
-        echo_error "The ${app} signing key could not be downloaded"
+    if ! _apt_key "$app" "$key" "$sum" "$tmp/key.gpg"; then
+        : # it said why
     elif ! _apt_wait_locks || ! apt-get update -o Dir::Etc::sourcelist="$tmp/try.list" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 \
         -o APT::Update::Error-Mode=any >> "$log" 2>&1; then
         echo_error "apt cannot read the ${app} repository (see $log): it is not added"

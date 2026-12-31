@@ -10,6 +10,12 @@ jellyfin_xml=/etc/jellyfin/network.xml
 jellyfin_pfx=/etc/jellyfin/swizzin.pfx
 # its admin's user:password, root's only
 jellyfin_info=/root/.jellyfin.info
+# The key its repository is signed with, whose packages root installs, and its sha256. Its fingerprint:
+# 4918 AABC 486C A052 358D 778D 4902 3CD0 1DE2 1A7B
+# shellcheck disable=SC2034 # read by the scripts that source this file
+jellyfin_key_url=https://repo.jellyfin.org/debian/jellyfin_team.gpg.key
+# shellcheck disable=SC2034 # as above
+jellyfin_key_sha256=a0cde241ae297fa6f0265c0bf15ce9eb9ee97c008904a59ab367a67d59532839
 jellyfin_client='MediaBrowser Client="swizzin", Device="swizzin", DeviceId="swizzin", Version="1"'
 
 # _jellyfin_api: prints Jellyfin's address on this server, its base URL included

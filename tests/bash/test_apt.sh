@@ -15,7 +15,9 @@ installed=" had new1 "
 apt_record_added app/packages had new1 new2
 check "a second try still knows what the first one installed" "new1 new2" "$(swizdb get app/packages)"
 # a repository: its key downloaded, then read by apt, or not
-curl() { while [[ $1 != -o ]]; do shift; done && echo key >"$2"; }
+curl() { while [[ $1 != -o ]]; do shift; done && printf '%s\n' "$served" >"$2"; }
+served=key
+sum=$(sha256sum <<<key | cut -d' ' -f1)
 gpg() { :; }
 _apt_wait_locks() { :; }
 apt-get() {
@@ -24,7 +26,7 @@ apt-get() {
     [[ -z $refused ]]
 }
 list=/etc/apt/sources.list.d/test.list
-add() { apt_repo_add test Test https://example.com/key /etc/apt/keyrings/test.gpg "$list" "https://example.com/debian stable main" 'test*'; }
+add() { apt_repo_add test Test https://example.com/key "$sum" /etc/apt/keyrings/test.gpg "$list" "https://example.com/debian stable main" 'test*'; }
 refused=1
 check_rc "a repository apt cannot read" 1 add
 check "leaves nothing" "" "$(ls "$list" /etc/apt/keyrings/test.gpg /etc/apt/preferences.d/swizzin-test 2>/dev/null)"
@@ -35,6 +37,13 @@ check "for its own packages" 1 "$(grep -c '^Package: test\*$' /etc/apt/preferenc
 refused=1
 check_rc "the same one, out of reach" 1 add
 check "stays as it was" 1 "$(grep -c '^deb ' "$list")"
+refused=
+rm /root/early
+served=$'key\nand one more'
+check_rc "a key that is not the one known" 1 add
+served=key sum=
+check_rc "no key known" 1 add
+check "are never read by apt, and the one in place stays" "no key" "$([[ -e /root/early ]] && echo yes || echo no) $(cat /etc/apt/keyrings/test.gpg)"
 
 _apt_wait_locks() { return 1; }
 unset _apt_ignore_errors
