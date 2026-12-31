@@ -40,7 +40,7 @@ touch /install/.{nginx,rutorrent,qbittorrent,filebrowserquantum,jellyfin,swizdas
 . /etc/swizzin/sources/functions/localguard
 # shellcheck source=sources/functions/rutorrent
 . /etc/swizzin/sources/functions/rutorrent
-for file in php fancyindex letsencrypt firststart rtorrent qbittorrent filebrowserquantum swizdash; do
+for file in php fancyindex letsencrypt firststart rtorrent qbittorrent filebrowserquantum swizdash alerts; do
     # shellcheck source=/dev/null
     . "/etc/swizzin/sources/functions/$file"
 done
@@ -135,20 +135,21 @@ _rutorrent_php_socket >"$rutorrent_unit.socket"
 _rutorrent_php_service >"$rutorrent_unit.service"
 _rutorrent_geoip_service >"$rutorrent_geoip_unit.service"
 _rutorrent_geoip_timer >"$rutorrent_geoip_unit.timer"
+alerts_units
 # verify <file>: what systemd says of it. Not that the programs are missing, nor of the units of this machine it reads with it
 verify() {
     [[ -s $1 ]] || echo missing
     systemd-analyze verify --man=no "$1" 2>&1 | grep -F "${1##*/}" | grep -v 'is not executable: No such file'
 }
-for file in "$dir"/{rtorrent@,qbittorrent@,filebrowserquantum,swizdash,swizzin-rutorrent@,swizzin-rutorrent-geoip,swizzin-local-guard}.service \
-    "$dir"/{swizdash,swizzin-rutorrent@}.socket "$dir/swizzin-rutorrent-geoip.timer"; do
+for file in "$dir"/{rtorrent@,qbittorrent@,filebrowserquantum,swizdash,swizzin-rutorrent@,swizzin-rutorrent-geoip,swizzin-local-guard,swizzin-alerts}.service \
+    "$dir"/{swizdash,swizzin-rutorrent@}.socket "$dir"/{swizzin-rutorrent-geoip,swizzin-alerts}.timer; do
     check "systemd takes ${file##*/}" "" "$(verify "$file")"
 done
 sed -i 's/^PrivateTmp=.*/PrivateTemp=yes/' "$dir/filebrowserquantum.service"
 check "a mistake in one is seen" 1 "$(verify "$dir/filebrowserquantum.service" | grep -c PrivateTemp)"
 
 # the tests that follow share this /etc
-rm -rf /etc/nginx /install/.*.lock /var/lib/swizzin/db/nginx-conf /etc/jellyfin
+rm -rf /etc/nginx /install/.*.lock /var/lib/swizzin/db/nginx-conf /etc/jellyfin "$dir"/swizzin-alerts.*
 mkdir -p /etc/nginx/{apps,sites-enabled,conf.d}
 
 exit "$fails"

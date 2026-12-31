@@ -142,6 +142,7 @@ Each entry takes a few hundred bytes of RAM.
 - `vnstat` (installed by swizzin): traffic per day and month, `vnstat -d`.
 - `iostat -x 5` (package `sysstat`): disk usage, the first thing to check when seeding is slow.
 - swizdash: CPU, RAM, disks and network.
+- `box alerts on`: a message when `/` or `/home` is 90% full, a service fails or a certificate is about to end.
 
 ## Common advice to skip on a seedbox
 

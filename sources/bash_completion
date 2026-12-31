@@ -33,7 +33,7 @@ _command_complete() {
 
     case ${COMP_CWORD} in
         1)
-            mapfile -t COMPREPLY < <(compgen -W "install remove chpasswd fix-downloads media-access ftp-guest update upgrade test logs status rtx list uninstall help" -- "${cur}")
+            mapfile -t COMPREPLY < <(compgen -W "install remove chpasswd fix-downloads media-access ftp-guest update upgrade test logs status auto-updates alerts rtx list uninstall help" -- "${cur}")
             ;;
         *)
             case ${sub_cmd} in
@@ -67,7 +67,10 @@ _command_complete() {
                     fi
                     ;;
                 status)
-                    ((COMP_CWORD == 2)) && mapfile -t COMPREPLY < <(compgen -W "--refresh" -- "${cur}")
+                    ((COMP_CWORD == 2)) && mapfile -t COMPREPLY < <(compgen -W "--refresh --problems" -- "${cur}")
+                    ;;
+                auto-updates | alerts)
+                    ((COMP_CWORD == 2)) && mapfile -t COMPREPLY < <(compgen -W "on off" -- "${cur}")
                     ;;
                 chpasswd | fix-downloads)
                     ((COMP_CWORD == 2)) && mapfile -t COMPREPLY < <(compgen -W "$(_box_user)" -- "${cur}")

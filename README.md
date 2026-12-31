@@ -81,10 +81,11 @@ BOX_PASSWORD=<password> bash /etc/swizzin/setup.sh --unattend rtorrent rutorrent
 |---|---|
 | `box install jellyfin` | Adds an app |
 | `box status` | The whole server on one screen, and what is wrong, a certificate about to end included |
-| `box upgrade --all` | Updates swizzin-light, then the apps, but rTorrent, qBittorrent and nginx, which are upgraded by name, and Jellyfin, which `apt upgrade` does |
+| `box upgrade --all` | Updates swizzin-light, then the apps, but rTorrent, qBittorrent and nginx, which are upgraded by name, and Jellyfin, which `box auto-updates` or `apt upgrade` does |
 | `box logs qbittorrent -f` | Follows an app's log |
 | `box chpasswd <user>` | Changes your password everywhere but in Jellyfin |
 | `box ftp-guest add --expiresInDays 7` | Opens your downloads, read-only, to someone for a week |
+| `box alerts on` | Sends you the problems `box status` finds: ntfy, Discord or Slack |
 
 `box help` prints them all, and the wiki [explains them](https://github.com/3z3qu13l/swizzin-light/wiki/The-box-commands).
 
@@ -95,8 +96,9 @@ BOX_PASSWORD=<password> bash /etc/swizzin/setup.sh --unattend rtorrent rutorrent
 - **Your keys stay yours**: the apps that run under your account cannot read `~/.ssh` and `~/.gnupg`.
 - **Others never get your password**, which opens SSH: Jellyfin has its own, in `/root/.jellyfin.info`, and an FTP guest too, in `/root/.ftpguest.info`.
 - **An upgrade by `box` that fails is undone**: when the new version of an app does not answer, the former one is put back. For rTorrent and qBittorrent, whose own settings may be the cause, `box` gives you the command that does it, when it still has a former version.
+- **Security updates install themselves**, when you say yes at setup: those of Debian, Jellyfin and Node.js, every day. `box auto-updates on` or `off` changes it later, and turns it on for a server set up before.
 
-One thing is left to you: swizzin-light does not apply Debian's security fixes. `apt-get install -y unattended-upgrades`, then `dpkg-reconfigure -plow unattended-upgrades`, does it every day ([what it covers](https://github.com/3z3qu13l/swizzin-light/wiki/Updating-and-uninstalling#security-updates-of-the-system)). It does not cover Jellyfin and Node.js, which have their own apt repositories: run `apt update && apt upgrade` for them, and for the rest of the system.
+Two things are left to you: the reboot a new kernel needs, which `box status` asks for, and `box upgrade` for the apps `box` installs itself. An update of Jellyfin, a new major version included, restarts it and cannot be undone by `box`: keep a copy of `/var/lib/jellyfin` and `/etc/jellyfin` if its library matters to you.
 
 ## More
 

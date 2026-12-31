@@ -92,10 +92,12 @@ esac
 # chpasswd: a password in the environment stays out of the process list, which every account can read.
 # Unset at once, so no program box starts inherits it
 box_password=${BOX_PASSWORD-}
-unset BOX_PASSWORD
-# without the password given to chpasswd, or typed after ftp-guest, which would stay in the log and its backups
+# the address of the alerts too: whoever has it can write there
+alerts_url=${ALERTS_URL-}
+unset BOX_PASSWORD ALERTS_URL
+# without the password given to chpasswd, or typed after ftp-guest, or an address typed after alerts, which would stay in the log and its backups
 logged=$*
-[[ $1 =~ ^(chpasswd|ftp-guest)$ ]] && logged="$1 $2"
+[[ $1 =~ ^(chpasswd|ftp-guest|alerts)$ ]] && logged="$1 $2"
 echo_log_only ">>>> \`box ${logged}\`"
 echo_log_only "git @ $(git --git-dir=/etc/swizzin/.git rev-parse --short HEAD 2>&1)"
 normal=$nc
@@ -373,7 +375,7 @@ function _upgraded_by_apt() {
     local by_apt=
     [[ ! -f /install/.jellyfin.lock ]] || by_apt=Jellyfin
     [[ ! -f /install/.swizdash.lock ]] || by_apt+=${by_apt:+ and }Node.js
-    [[ -z $by_apt ]] || echo_info "Not upgraded by box, but by apt, with the rest of the system: ${by_apt}. Run apt update && apt upgrade"
+    [[ -z $by_apt ]] || echo_info "Not upgraded by box, but by apt, with the rest of the system: ${by_apt}. Run apt update && apt upgrade, or box auto-updates on to have it done every day"
 }
 
 # _upgradable: prints the installed apps box upgrade --all upgrades, and says on stderr which ones it leaves
@@ -408,9 +410,11 @@ Usage:	box
 	box media-access ${bold}app${normal} ${bold}folder${normal}
 	box ftp-guest [ add [ --expiresInDays ${bold}days${normal} ] [ --uploadAllowed ] | remove | passwd ]
 	box test [ ${bold}pkg1${normal} ... ]
-	box status [ --refresh ]
+	box status [ --refresh | --problems ]
 	box logs ${bold}pkg${normal} [ -f ] [ -n ${bold}lines${normal} ]
 	box update [ --dev ]
+	box auto-updates [ on | off ]
+	box alerts [ on | off ]
 	box rtx [ install-plugin | remove-plugin | install-theme | remove-theme ] [ ${bold}name${normal} ... ]
 	box [ list | uninstall ]
 
@@ -435,11 +439,14 @@ HELP
         "Without a terminal: BOX_PASSWORD=<password> box ftp-guest passwd"
     _help_item update "Updates your local swizzin repository to the latest version and runs its update scripts. It checks out master and resets /etc/swizzin to it, local changes included" \
         "--dev runs the update scripts of /etc/swizzin as it is, without git (as a /etc/swizzin/.dev.lock file does every time)"
+    _help_item auto-updates "on: installs the updates of Debian, Jellyfin and Node.js every day (unattended-upgrades). An update of Jellyfin restarts it, one of the kernel waits for your reboot. off: none, whoever turned them on"
+    _help_item alerts "on: looks for problems every hour, and sends those box status finds to an https address: an ntfy topic, a Discord or a Slack webhook. A message comes when they change, and when none is left. off: stops it" \
+        "Without a terminal: ALERTS_URL=<address> box alerts on"
     _help_item list "Lists the packages box manages"
     _help_item test "Checks that the given installed packages, or all of them, run and answer, and that Let's Encrypt's certificates are renewed" "Example: box test qbittorrent"
     _help_item logs "Shows the last 100 lines of an installed package's journal. -f follows it, -n sets the number of lines. Says where the package writes its own log, when it has one" \
         "Example: box logs qbittorrent -f"
-    _help_item status "One screen on the server: swizzin's version, each installed package's service, restarts, address, version and last box test, disk, memory and failed services, then the problems found, a certificate about to end included. Exits 0 without a problem, 1 with one, 2 when it cannot read the state. --refresh checks GitHub again for the latest versions, kept 6 hours"
+    _help_item status "One screen on the server: swizzin's version, each installed package's service, restarts, address, version and last box test, disk, memory and failed services, then the problems found, a certificate about to end included. Exits 0 without a problem, 1 with one, 2 when it cannot read the state. --refresh checks GitHub again for the latest versions, kept 6 hours. --problems prints the problems only, one a line"
     _help_item rtx "Installs or removes ruTorrent plugins and themes; without a subcommand it opens a menu. Short forms: itp, rmp, itt, rmt" "Example: box rtx install-theme Oblivion"
     _help_item uninstall "Removes every installed package, nginx last, then swizzin itself. The user, their home and the packages swizzin installs for itself stay"
 }
@@ -663,17 +670,18 @@ function _status_policy() {
         awk '/^[^ ]/ {p = $1; sub(/:$/, "", p)} $1 == "Installed:" {i = $2} $1 == "Candidate:" {print p, i, $2}'
 }
 
-# box status [--refresh]: one screen on the server's health, from local reads. Exits 0 without a problem, 1 with one,
-# 2 when it cannot read systemd or /install, or on a usage error
+# box status [--refresh|--problems]: one screen on the server's health, or its problems alone, one a line, from local reads.
+# Exits 0 without a problem, 1 with one, 2 when it cannot read the state
 function _status() {
-    local refresh="" problems=() apps=() failed app unit state restarts since pid ts
+    local refresh="" only_problems="" problems=() apps=() failed app unit state restarts since pid ts
     local web port version test result at line target pct head behind fetched header listening packages=()
     local -A reported units shown policy
     case "$2${3:+ $3}" in
         "") ;;
         --refresh) refresh=true ;;
+        --problems) only_problems=true ;;
         *)
-            echo_error "Correct usage: box status [--refresh]"
+            echo_error "Correct usage: box status [--refresh|--problems]"
             exit 2
             ;;
     esac
@@ -682,9 +690,11 @@ function _status() {
     #shellcheck source=sources/functions/units
     . /etc/swizzin/sources/functions/units
     if [[ ! -r /install ]] || ! failed=$(timeout 10 systemctl list-units --failed --plain --no-legend 2> /dev/null); then
-        echo_error "Cannot read /install or systemd"
+        echo_error "Cannot read /install or systemd" >&2
         exit 2
     fi
+    # the screen goes nowhere, the problems to what was stdout
+    if [[ -n $only_problems ]]; then exec 3>&1 > /dev/null; fi
     bell=false
 
     head=$(git -C /etc/swizzin rev-parse --short HEAD 2> /dev/null)
@@ -710,7 +720,7 @@ function _status() {
         apps+=("$app")
         units[$app]=$(app_unit "$app")
         line=$(_status_package "$app")
-        [[ -z $line ]] || packages+=("$line")
+        [[ -z $line || -n $only_problems ]] || packages+=("$line")
     done
     while IFS=$'\037' read -r unit line; do
         shown[$unit]=$line
@@ -750,7 +760,7 @@ function _status() {
             port=$(awk -v p=",pid=$pid,fd=[0-9]+[)]" '$0 ~ p {n = split($4, a, ":"); print a[n]; exit}' <<< "$listening")
             web=${port:+:$port}
         fi
-        _status_version "$app"
+        [[ -n $only_problems ]] || _status_version "$app"
         # written by box test
         if read -r result at 2> /dev/null < "$dbdir/box-test/$app" && [[ $at =~ ^[0-9]+$ ]]; then
             test="$result $(date -d "@$at" +%m-%d)"
@@ -770,7 +780,8 @@ function _status() {
         pct=${pct%\%}
         line+="$target $pct%  "
         [[ $pct =~ ^[0-9]+$ ]] && ((pct >= 90)) && problems+=("$target is $pct% full")
-    done < <(timeout 10 df --output=target,pcent / /home 2> /dev/null | tail -n +2 | sort -u)
+        # once for a disk that has both: the sandbox of box alerts mounts /home on itself
+    done < <(timeout 10 df --output=source,target,pcent / /home 2> /dev/null | awk 'NR > 1 && !seen[$1]++ {print $2, $3}')
     echo
     printf '%s%-8s%s %s\n' "$bold" Disk "$normal" "${line:-unknown}"
     printf '%s%-8s%s %s\n' "$bold" Memory "$normal" "$(free -m | awk '$1 == "Mem:" {m = $3 "/" $2 " MB"} $1 == "Swap:" {s = $3 "/" $2 " MB"} END {print "RAM " m ", swap " s}')"
@@ -781,8 +792,16 @@ function _status() {
         [[ -n ${reported[$unit]} ]] || problems+=("$unit failed")
     done <<< "$failed"
     printf '%s%-8s%s %s\n' "$bold" Failed "$normal" "${line:-none}"
+    if [[ -z $only_problems ]]; then
+        #shellcheck source=sources/functions/autoupdates
+        . /etc/swizzin/sources/functions/autoupdates
+        line="not applied by themselves: box auto-updates on"
+        if auto_updates_active; then line="applied every day"; fi
+        printf '%s%-8s%s %s\n' "$bold" Updates "$normal" "$line"
+    fi
     echo
     if ((${#problems[@]})); then
+        [[ -z $only_problems ]] || printf '%s\n' "${problems[@]}" >&3
         for line in "${problems[@]}"; do
             echo_warn "$line"
         done
@@ -837,8 +856,9 @@ _run_tests() {
     fi
 }
 
-# box update leaves HEAD detached on origin/master: only another commit (a test branch, local commits) is worth a word
-if [[ $(git -C /etc/swizzin rev-parse HEAD 2> /dev/null) != "$(git -C /etc/swizzin rev-parse origin/master 2> /dev/null)" ]]; then
+# box update leaves HEAD detached on origin/master: only another commit (a test branch, local commits) is worth a word. Not with
+# --problems, whose output box alerts sends
+if [[ $2 != --problems && $(git -C /etc/swizzin rev-parse HEAD 2> /dev/null) != "$(git -C /etc/swizzin rev-parse origin/master 2> /dev/null)" ]]; then
     branch_name=$(git -C /etc/swizzin symbolic-ref --short -q HEAD) || branch_name="a detached HEAD"
     echo_info "Currently on $branch_name ($(git -C /etc/swizzin rev-parse --short HEAD 2> /dev/null)), not origin/master"
 fi
@@ -904,6 +924,44 @@ function _usage() {
     exit 1
 }
 
+# _auto_updates <on|off>: the daily updates of the system (sources/functions/autoupdates)
+function _auto_updates() {
+    #shellcheck source=sources/functions/autoupdates
+    . /etc/swizzin/sources/functions/autoupdates
+    if [[ $1 == on ]]; then
+        auto_updates_on || exit 1
+        echo_success "The updates of Debian, Jellyfin and Node.js are installed every day (log: /var/log/unattended-upgrades)"
+        echo_info "The server never reboots by itself: box status says when an update waits for it. swizdash uses a new Node.js once restarted"
+    else
+        auto_updates_off || exit 1
+        echo_success "No update is installed by itself any more: run apt update && apt upgrade"
+    fi
+}
+
+# _alerts <on|off>: the problems of box status sent to the admin (sources/functions/alerts)
+function _alerts() {
+    #shellcheck source=sources/functions/utils
+    . /etc/swizzin/sources/functions/utils
+    #shellcheck source=sources/functions/alerts
+    . /etc/swizzin/sources/functions/alerts
+    if [[ $1 == off ]]; then
+        alerts_off
+        echo_success "The alerts are off"
+        return 0
+    fi
+    if [[ -z $alerts_url ]]; then
+        if _no_terminal; then
+            echo_error "Give the address of the alerts: ALERTS_URL=<address> box alerts on"
+            exit 1
+        fi
+        echo_info "Whoever knows a topic of ntfy.sh reads it: choose a name nobody can guess"
+        echo_query "Address to send the alerts to (https://ntfy.sh/<topic>, a Discord or a Slack webhook)"
+        read -r alerts_url < /dev/tty
+    fi
+    alerts_on "$alerts_url" || exit 1
+    echo_success "The alerts are on, and a first message is sent. Their address is in ${alerts_info}"
+}
+
 [[ $runtests == "true" ]] && testmsg="Tests will be ran due to --test flag"
 if [ -f /etc/swizzin/.test.lock ]; then
     testmsg="Tests will be ran at the end of this due to .test.lock"
@@ -942,6 +1000,14 @@ case "$1" in
         ;;
     "ftp-guest")
         _ftp_guest "${@:2}"
+        ;;
+    "auto-updates")
+        [[ $2 =~ ^(on|off)$ && -z $3 ]] || _usage "auto-updates <on|off>"
+        _auto_updates "$2"
+        ;;
+    "alerts")
+        [[ $2 =~ ^(on|off)$ && -z $3 ]] || _usage "alerts <on|off> (the address is asked, or given as ALERTS_URL=<address> box alerts on)"
+        _alerts "$2"
         ;;
     "rtx")
         /usr/local/bin/swizzin/rtx "${@:2}"

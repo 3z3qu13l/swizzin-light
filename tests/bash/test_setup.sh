@@ -49,6 +49,17 @@ check "an empty one in the file of answers: one is made" 16 "$(made --env /root/
 check "but not in place of BOX_PASSWORD" Given-pw "$(BOX_PASSWORD=Given-pw && _option_parse --env /root/answers.env >/dev/null 2>&1 && echo "$pass")"
 check "its apps" "2 rtorrent rutorrent" "$(_option_parse --env /root/answers.env >/dev/null 2>&1 && echo "${#installArray[@]} ${installArray[*]}")"
 
+# refused <VARIABLE=value>: whether setup stops before it changes anything
+refused() (
+    export "${1?}"
+    (_option_parse --unattend >/dev/null 2>&1) && echo no || echo yes
+)
+check "an answer about the updates that is none, or an address of the alerts that cannot work" "yes no yes no" \
+    "$(refused AUTO_UPDATES=maybe) $(refused AUTO_UPDATES=no) $(refused ALERTS_URL=http://a/b) $(refused ALERTS_URL=https://a/b)"
+printf '%s\n' 'ALERTS_URL=https://ntfy.example/secret-topic' >/root/answers.env
+check "that address is not shown, and leaves the environment" "0 none" \
+    "$(_option_parse --env /root/answers.env >/root/out 2>&1 && echo "$(grep -c secret-topic /root/out) ${ALERTS_URL-none}")"
+
 # queued <app>...: what box is asked to install for these
 queued() (
     installArray=("$@")
