@@ -1,6 +1,6 @@
 <h1 align="center">swizzin-light</h1>
 
-<p align="center">A seedbox for one person: ten apps, one user, one command.</p>
+<p align="center">A seedbox for one person: eleven apps, one user, one command.</p>
 
 <p align="center">
   <a href="#install"><b>Install</b></a> &nbsp;&nbsp;&nbsp;
@@ -32,6 +32,7 @@ Download with rTorrent or qBittorrent, watch with Jellyfin, share a file with a 
 | **Watch** | Jellyfin, for you and the viewers you add | `/jellyfin/` |
 | **Share** | FileBrowser Quantum: your files in a browser, and links to them | `/filebrowserquantum/` |
 | | vsftpd: FTP over TLS, with an account for a guest | port 21 |
+| **Connect** | WireGuard: a VPN from your phone and your computer to the server | UDP port 51820 |
 | **Manage** | [swizdash](https://github.com/3z3qu13l/swizzin-dashboard), the dashboard above | port 8444 |
 | | Let's Encrypt, the certificate of your domain | |
 
@@ -85,6 +86,7 @@ BOX_PASSWORD=<password> bash /etc/swizzin/setup.sh --unattend rtorrent rutorrent
 | `box logs qbittorrent -f` | Follows an app's log |
 | `box chpasswd <user>` | Changes your password everywhere but in Jellyfin |
 | `box ftp-guest add --expiresInDays 7` | Opens your downloads, read-only, to someone for a week |
+| `box wireguard add phone` | Lets your phone in the VPN: it shows the QR code to scan |
 
 `box help` prints them all, and the wiki [explains them](https://github.com/3z3qu13l/swizzin-light/wiki/The-box-commands).
 

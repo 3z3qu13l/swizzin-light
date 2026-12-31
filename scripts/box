@@ -57,7 +57,8 @@ set -- "${args[@]}"
 case $1 in
     help | -h | --help | list | logs | status | test) ;;
     *)
-        if [[ -z $SWIZZIN_BOX_LOCK ]]; then
+        # these two only read: a QR code does not wait for the build of rTorrent
+        if [[ -z $SWIZZIN_BOX_LOCK && ! "$1 $2" =~ ^wireguard\ (list|show)$ ]]; then
             box_lock=/run/swizzin-box.lock
             # root's only: any account that can open it, even read-only, could flock it and block every box. One made
             # with another mode is made again: an account may hold it open already
@@ -407,6 +408,7 @@ Usage:	box
 	box fix-downloads ${bold}username${normal}
 	box media-access ${bold}app${normal} ${bold}folder${normal}
 	box ftp-guest [ add [ --expiresInDays ${bold}days${normal} ] [ --uploadAllowed ] | remove | passwd ]
+	box wireguard [ add | remove | show ] ${bold}device${normal} | list
 	box test [ ${bold}pkg1${normal} ... ]
 	box status [ --refresh ]
 	box logs ${bold}pkg${normal} [ -f ] [ -n ${bold}lines${normal} ]
@@ -433,6 +435,9 @@ HELP
         "--expiresInDays ends its access after that many days: no login, and what is under way is cut. Without it, no limit" \
         "--uploadAllowed lets it add files to ~/torrents/guest-uploads, and never replace or delete one. Nothing limits their size: they can fill the disk" \
         "Without a terminal: BOX_PASSWORD=<password> box ftp-guest passwd"
+    _help_item wireguard "The devices of the VPN. add makes one and shows its QR code, show shows it again, remove closes the VPN to it at once, list says when each was last seen" \
+        "Example: box wireguard add phone" \
+        "Behind a router, before box: WIREGUARD_ENDPOINT=<public name or address>"
     _help_item update "Updates your local swizzin repository to the latest version and runs its update scripts. It checks out master and resets /etc/swizzin to it, local changes included" \
         "--dev runs the update scripts of /etc/swizzin as it is, without git (as a /etc/swizzin/.dev.lock file does every time)"
     _help_item list "Lists the packages box manages"
@@ -593,6 +598,7 @@ function _status_package() {
         nginx | vsftpd | ffmpeg | rtorrent) echo "$1" ;;
         jellyfin) echo jellyfin-server ;;
         qbittorrent) echo qbittorrent-nox ;;
+        wireguard) echo wireguard-tools ;;
         *) ;;
     esac
 }
@@ -898,6 +904,47 @@ function _ftp_guest() {
     esac
 }
 
+# _wireguard <add|remove|show> <device> | list: the devices of the VPN (sources/functions/wireguard)
+function _wireguard() {
+    local command=$1 device=$2
+    [[ $command == list && $# == 1 || $command =~ ^(add|remove|show)$ && $# == 2 ]] || _usage "wireguard <add|remove|show> <device> | list"
+    if [[ ! -f /install/.wireguard.lock ]]; then
+        echo_error "WireGuard is not installed: box install wireguard"
+        exit 1
+    fi
+    #shellcheck source=sources/functions/wireguard
+    . /etc/swizzin/sources/functions/wireguard
+    # the name of a file, and of the tunnel on the device, which takes 15 characters at most
+    if [[ $command != list && ! $device =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,14}$ ]]; then
+        echo_error "The name of a device has 1 to 15 letters, digits, - or _, and starts with a letter or a digit"
+        exit 1
+    fi
+    if [[ $command =~ ^(remove|show)$ ]] && ! wireguard_device_known "$device"; then
+        echo_error "There is no device ${device}: box wireguard list"
+        exit 1
+    fi
+    case $command in
+        add)
+            wireguard_device_add "$device"
+            echo_success "${device} is added. Once connected, it reaches this server at $(wireguard_server)"
+            systemctl -q is-active "$wireguard_unit" || echo_warn "The VPN is stopped: systemctl start ${wireguard_unit}"
+            wireguard_device_show "$device"
+            ;;
+        remove)
+            if ! wireguard_device_remove "$device"; then
+                echo_error "${device} may still get in: is the disk full, or a line of ${wireguard_conf} wrong? Then run box wireguard remove ${device} again"
+                exit 1
+            fi
+            echo_success "${device} is removed: it no longer gets in"
+            ;;
+        show) wireguard_device_show "$device" ;;
+        *)
+            [[ -n $(wireguard_devices) ]] || echo_info "No device yet: box wireguard add <name>"
+            wireguard_list
+            ;;
+    esac
+}
+
 # _usage <command and its arguments>: says how a command is used and exits
 function _usage() {
     echo_error "Correct usage: box $1"
@@ -942,6 +989,9 @@ case "$1" in
         ;;
     "ftp-guest")
         _ftp_guest "${@:2}"
+        ;;
+    "wireguard")
+        _wireguard "${@:2}"
         ;;
     "rtx")
         /usr/local/bin/swizzin/rtx "${@:2}"

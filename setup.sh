@@ -283,7 +283,7 @@ function _adduser() {
 # _choices: asks which apps to install, those there are not yet
 function _choices() {
     local app names=()
-    for app in rtorrent rutorrent qbittorrent filebrowserquantum jellyfin vsftpd swizdash letsencrypt ffmpeg; do
+    for app in rtorrent rutorrent qbittorrent filebrowserquantum jellyfin vsftpd wireguard swizdash letsencrypt ffmpeg; do
         [[ -f /install/.$app.lock ]] || names+=("$app")
     done
     checklist "Install Software" "Choose your apps. nginx is always installed." "${names[@]}" || exit 1
