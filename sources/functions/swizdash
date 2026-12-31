@@ -173,17 +173,7 @@ RestartSec=5
 $(unit_sandbox -/var/log/swizdash /run)
 # after unit_sandbox, which sets it: sudo to the helper refuses to run with it
 NoNewPrivileges=no
-ProtectKernelLogs=yes
-ProtectHostname=yes
-ProtectClock=yes
-RestrictRealtime=yes
-RestrictNamespaces=yes
-SystemCallArchitectures=native
-# A call outside the list fails (EPERM) instead of killing the service: Node uses some only when the CPU or kernel has them (pkey_* with memory protection keys, in no group), and
-# systemd before 255 also kills on a call newer than itself (Debian 12). Node and the helper go on without them.
-SystemCallFilter=@system-service
-SystemCallErrorNumber=EPERM
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+$(unit_syscall_limits)
 # systemd sets these filters before it switches to User=, so they do not imply NoNewPrivileges (checked: NoNewPrivs 0).
 # Left out: PrivateDevices (smartctl reads the disks),
 # MemoryDenyWriteExecute (the V8 JIT), capability limits (they bind the root helper too),

@@ -51,6 +51,9 @@ $(unit_sandbox full)
 # after unit_sandbox, which sets it: ruTorrent reads in /tmp what the commands it runs through rTorrent leave there
 PrivateTmp=no
 $(unit_hide_keys %i)
+$(unit_syscall_limits)
+# in no group of systemd's: with instrumentation_mincore in its log, rTorrent drops each peer it sends to when this call fails
+SystemCallFilter=mincore
 ExecStartPre=-/bin/rm -f /home/%i/.sessions/rtorrent.lock
 ExecStart=/usr/bin/screen -d -m -fa -S rtorrent /usr/bin/rtorrent
 ExecStop=/bin/sh -c 'pkill -INT -u %i -f ^/usr/bin/rtorrent; while pgrep -u %i -f ^/usr/bin/rtorrent > /dev/null; do sleep 1; done'

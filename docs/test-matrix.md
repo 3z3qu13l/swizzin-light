@@ -40,6 +40,7 @@ An empty cell: the command does nothing special there. A `—` cell: the command
 - A lost SSH session during `box chpasswd <user>`, while qBittorrent is stopped: it starts again.
 - `box remove vsftpd qbittorrent` while apt cannot work: both still run, and the FTP guest is there.
 - `box update` with an app's unit changed by hand: written again, the app restarted.
+- The limits of rTorrent and qBittorrent on system calls and networks, after a change to `unit_syscall_limits` or a new version of either: `systemctl show -p RestrictAddressFamilies rtorrent@<user> qbittorrent@<user>` names four families for each. In both: a download and an upload, a magnet link, a tracker over UDP and one over HTTPS, a peer over IPv6, a recheck. In qBittorrent, with both libtorrent branches: UPnP and local peer discovery turned on, no error in its log, and a search. In ruTorrent: unpack a rar and a zip, mediainfo, screenshots, a spectrogram, create a torrent, move and delete data. A script of the user's at the end of a download, in each, and `screen -r rtorrent` over SSH. `journalctl -k` has no `type=1326` line, a program killed by the limits; a call they refuse leaves none, only the error of the program that made it.
 - `box uninstall`: nothing left but the user, their home and what the command lists.
 
 Update this page in the same pull request as a change that makes a cell or a note wrong.
