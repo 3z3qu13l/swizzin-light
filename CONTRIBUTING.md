@@ -49,6 +49,7 @@ The rules every script follows (privileges, races, upgrades, protections) are in
 - `firststart`: `firststart_offline` keeps an app that starts without a login off the network until it has one.
 - `localguard`: `local_guard_update`, called by `box` after an install or a removal, and by `nginx_app_setup`, which an install runs before the first start of its app.
 - `tmp`: `tmp_cleanup_add` right after each `mktemp`.
+- `alerts`: a line added to `problems` in `_status` (`scripts/box`) is sent by `box alerts` too. A number that changes at each run would send it every hour: only percentages are left out of the comparison.
 
 Parsing a structured file or computing a hash goes to a module of `sources/python`, with a test in `tests/python`: `swizlogin.py` (qBittorrent's password hash), `swizconf.py` (kept settings), `swizxml.py` (`xml_value`), `swizown.py` (`root_own_tree`). Standard library only, Python 3.11, typed. JSON stays with `jq`.
 

@@ -1,0 +1,55 @@
+#!/bin/bash
+# autoupdates: the updates of Debian, Jellyfin and Node.js applied every day by unattended-upgrades (box auto-updates)
+
+# after the package's own 20auto-upgrades and 50unattended-upgrades: apt reads them in order, a value replaces the one before,
+# and a list adds to it
+auto_updates_conf=/etc/apt/apt.conf.d/52swizzin-auto-updates
+
+# _auto_updates_text: prints the apt config that turns them on. Debian's own updates are in the package's defaults. The site is
+# checked too: the name NodeSource gives itself is the one its tool gives to any repository
+function _auto_updates_text() {
+    cat << 'CONF'
+// Written by swizzin (box auto-updates on)
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+Unattended-Upgrade::Origins-Pattern {
+	"origin=Jellyfin,site=repo.jellyfin.org";
+	"origin=. nodistro,site=deb.nodesource.com";
+};
+CONF
+}
+
+# auto_updates_on: installs unattended-upgrades and has it run every day. Fails, with a message, when it does not; exits when apt
+# cannot install it
+function auto_updates_on() {
+    apt_install unattended-upgrades
+    write_if_changed "$auto_updates_conf" "$(_auto_updates_text)" || return 1
+    # shellcheck disable=SC2154 # log is exported by globals.sh
+    systemctl enable -q --now apt-daily.timer apt-daily-upgrade.timer >> "$log" 2>&1
+    auto_updates_active && return 0
+    echo_error "unattended-upgrades is installed, but apt's daily timers do not run it (systemctl status apt-daily.timer apt-daily-upgrade.timer)"
+    return 1
+}
+
+# auto_updates_off: keeps unattended-upgrades from running, whoever installed it. The package stays. Fails, with a message, when
+# it still runs
+function auto_updates_off() {
+    write_if_changed "$auto_updates_conf" '// Written by swizzin (box auto-updates off)
+APT::Periodic::Unattended-Upgrade "0";' || return 1
+    auto_updates_active || return 0
+    echo_error "A file of /etc/apt/apt.conf.d read after ${auto_updates_conf##*/} still turns the updates on (grep -r Unattended-Upgrade /etc/apt/apt.conf.d)"
+    return 1
+}
+
+# auto_updates_active: true when updates are applied every day, by swizzin's config or the admin's own
+function auto_updates_active() {
+    local every timer
+    check_installed unattended-upgrades || return 1
+    # one at a time: of two, one enabled is enough for systemctl. The first one reads the lists of packages
+    for timer in apt-daily apt-daily-upgrade; do
+        systemctl is-enabled -q "$timer.timer" 2> /dev/null || return 1
+    done
+    # every='1'
+    every=$(apt-config shell every APT::Periodic::Unattended-Upgrade 2> /dev/null)
+    [[ $every =~ [1-9]|always ]]
+}

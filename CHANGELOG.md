@@ -8,6 +8,9 @@ First version, reduced from [3z3qu13l/swizzin](https://github.com/3z3qu13l/swizz
 
 ### Added
 
+- `box auto-updates on`: the updates of Debian, Jellyfin and Node.js are installed every day, by unattended-upgrades. `setup.sh` asks for it (`AUTO_UPDATES`, yes when it runs unattended); a server already set up changes nothing until you run it. An update of Jellyfin restarts it, a new major version included, which `box` cannot undo. The server never reboots by itself. `box auto-updates off` stops them.
+- `box alerts on`: looks for problems every hour, and sends those `box status` finds to ntfy, Discord or Slack, when they change and when none is left. Its address is in `/root/.alerts.info`. `ALERTS_URL` turns it on at setup.
+- `box status` says whether updates install themselves, and `--problems` prints the problems only.
 - `box ftp-guest add`: an FTP account that only reads the downloads of rTorrent and qBittorrent, for transfers of many files. It has no SSH and can write nothing. `--expiresInDays <days>` ends its access after that many days, `--uploadAllowed` lets it add files to `~/torrents/guest-uploads`, without replacing or deleting any.
 
 ### Changed

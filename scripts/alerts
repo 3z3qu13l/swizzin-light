@@ -1,0 +1,11 @@
+#!/bin/bash
+# The hourly check of box alerts, run by swizzin-alerts.timer: sends the problems box status finds (sources/functions/alerts)
+
+#shellcheck source=sources/globals.sh
+. /etc/swizzin/sources/globals.sh
+#shellcheck source=sources/functions/utils
+. /etc/swizzin/sources/functions/utils
+#shellcheck source=sources/functions/alerts
+. /etc/swizzin/sources/functions/alerts
+
+alerts_check

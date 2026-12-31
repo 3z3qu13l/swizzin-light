@@ -129,8 +129,8 @@ function _option_parse() {
                     exit 1
                 fi
                 envfile="$1"
-                # echo_info also writes to $log: mask the value of any line naming a secret (pass, token, key, _api, secret, claim; any case)
-                echo_info "Parsing env variables from $envfile:\n$(grep -v '^#' "$envfile" | sed -E '/(pass|token|_api|key|secret|claim)/I s/=.*/=********/')"
+                # echo_info also writes to $log: mask the value of any line naming a secret (pass, token, key, _api, secret, claim, alerts_url; any case)
+                echo_info "Parsing env variables from $envfile:\n$(grep -v '^#' "$envfile" | sed -E '/(pass|token|_api|key|secret|claim|alerts_url)/I s/=.*/=********/')"
 
                 # anything which begins with a cap is exported; sourced, so quotes and trailing comments are bash's
                 if grep -v '^#' "$envfile" | grep '^[A-Z]' -q; then
@@ -183,6 +183,20 @@ function _option_parse() {
     fi
 
     if [[ ${#installArray[@]} -gt 0 ]]; then echo_info "Application install picker will be skipped"; fi
+
+    if [[ -n $AUTO_UPDATES && ! $AUTO_UPDATES =~ ^(yes|no)$ ]]; then
+        echo_error "AUTO_UPDATES must be yes or no, not \"$AUTO_UPDATES\""
+        exit 1
+    fi
+    # out of the environment of all that setup starts: whoever has the address can write there
+    alerts_url=${ALERTS_URL-}
+    unset ALERTS_URL
+    #shellcheck source=sources/functions/alerts
+    . /etc/swizzin/sources/functions/alerts
+    if [[ -n $alerts_url ]] && ! alerts_url_ok "$alerts_url"; then
+        echo_error "ALERTS_URL must start with https://, without a space, a quote or a backslash"
+        exit 1
+    fi
 }
 _option_parse "$@"
 
@@ -290,6 +304,27 @@ function _choices() {
     installArray=("${result[@]}")
 }
 
+# _choose_updates: sets AUTO_UPDATES, asked before the installs, which can take an hour. Left empty when a run before this one
+# settled it. Unattended: yes
+function _choose_updates() {
+    #shellcheck source=sources/functions/autoupdates
+    . /etc/swizzin/sources/functions/autoupdates
+    [[ -z $AUTO_UPDATES && ! -f $auto_updates_conf ]] || return 0
+    AUTO_UPDATES=yes
+    [[ $unattend != true ]] || return 0
+    ask "Install the security updates of Debian, Jellyfin and Node.js every day? One of Jellyfin restarts it" Y || AUTO_UPDATES=no
+}
+
+# _upkeep: the daily updates and the alerts, after the apps: neither runs in the middle of an install
+function _upkeep() {
+    local switch=on
+    if [[ -n $AUTO_UPDATES ]]; then
+        if [[ $AUTO_UPDATES == no ]]; then switch=off; fi
+        bash /etc/swizzin/scripts/box auto-updates "$switch" || setup_failed=true
+    fi
+    [[ -z $alerts_url ]] || ALERTS_URL=$alerts_url bash /etc/swizzin/scripts/box alerts on || setup_failed=true
+}
+
 # _settle_apache: settles apache2, which holds nginx's ports, unless the nginx install can ask
 function _settle_apache() {
     [[ ! -f /install/.nginx.lock && -n $(pidof apache2) ]] || return 0
@@ -333,6 +368,8 @@ function _post() {
 
     if [[ $install_failed == true ]]; then
         echo_warn "Swizzin is installed, but some apps are not: see the errors above, then box install <app> to retry"
+    elif [[ $setup_failed == true ]]; then
+        echo_warn "Swizzin is installed, but the daily updates or the alerts are not on: see the errors above, then box auto-updates on or box alerts on to retry"
     else
         printf '%s' "$term_bell"
         echo_success "Swizzin installation complete!"
@@ -386,8 +423,10 @@ fi
 [[ -f /root/.master.info ]] || _adduser
 #If setup is attended and there are no choices, go get some apps
 if [[ $unattend != "true" ]] && [[ ${#installArray[@]} -eq 0 ]]; then _choices; fi
+_choose_updates
 _settle_apache
 _install
+_upkeep
 _post
 _run_post || setup_failed=true
 _run_tests || setup_failed=true

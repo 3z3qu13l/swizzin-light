@@ -1,0 +1,127 @@
+#!/bin/bash
+# alerts: sends the problems box status finds to an address of the admin's: ntfy, Discord, Slack (box alerts). Needs
+# sources/functions/utils
+
+# root's only: who knows the address can write there, and with ntfy read there
+alerts_info=/root/.alerts.info
+alerts_unit=/etc/systemd/system/swizzin-alerts
+# the lock of box (scripts/box)
+alerts_box_lock=/run/swizzin-box.lock
+
+# alerts_url_ok <url>: true for an https address that can go between quotes in curl's config
+function alerts_url_ok() {
+    [[ $1 =~ ^https://[[:graph:]]+$ && $1 != *[\"\\]* ]]
+}
+
+# alerts_send <url> <text>: sends the text there, in the form the service reads. Fails when it is refused, or answered by a
+# redirect, which curl takes for a success: the text went nowhere
+function alerts_send() {
+    # Discord refuses more than 2000 characters
+    local text=${2:0:1900} type=application/json code
+    case $1 in
+        https://discord.com/api/webhooks/* | https://discordapp.com/api/webhooks/* | https://ptb.discord.com/api/webhooks/* | https://canary.discord.com/api/webhooks/*) text=$(jq -Rs '{content: .}' <<< "$text") ;;
+        https://hooks.slack.com/*) text=$(jq -Rs '{text: .}' <<< "$text") ;;
+        *) type=text/plain ;;
+    esac
+    # the address in curl's config, not on its command line, which every account reads
+    # shellcheck disable=SC2154 # log is exported by globals.sh
+    code=$(curl -sS -o /dev/null -w '%{http_code}' --globoff --proto =https --connect-timeout 15 --max-time 60 -K <(printf 'url = "%s"\n' "$1") \
+        -H "Content-Type: $type" --data-binary @- <<< "$text" 2>> "$log")
+    [[ $code != 2?? ]] || return 0
+    echo_log_only "The address of the alerts answered ${code:-nothing}"
+    return 1
+}
+
+function _alerts_service() {
+    cat << EOF
+# Written by swizzin, again by box update: your changes go in a drop-in (systemctl edit)
+[Unit]
+Description=Send the problems box status finds
+Wants=network-online.target
+# started while apt installs the updates of the day, it waits for the end: an app being replaced is stopped
+After=network-online.target apt-daily-upgrade.service
+
+[Service]
+# keys-visible: root's own check of the server, which reads no home
+Type=oneshot
+$(unit_sandbox /root/logs /var/lib/swizzin)
+# netlink: ss, in box status
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+ExecStart=/bin/bash /etc/swizzin/scripts/alerts
+EOF
+}
+
+function _alerts_timer() {
+    cat << 'EOF'
+# Written by swizzin, again by box update: your changes go in a drop-in (systemctl edit)
+[Unit]
+Description=Look for problems every hour (box alerts)
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target
+EOF
+}
+
+# alerts_units: writes the service and its timer when they are not up to date. Fails, with a message, when it cannot
+function alerts_units() {
+    local written=()
+    write_if_changed "$alerts_unit.service" "$(_alerts_service)" && write_if_changed "$alerts_unit.timer" "$(_alerts_timer)" || return 1
+    ((${#written[@]} == 0)) || systemctl daemon-reload
+}
+
+# alerts_on <url>: sends a first message there, then has the problems looked for every hour. Changes nothing, and fails with a
+# message, when that one is refused
+function alerts_on() {
+    if ! alerts_url_ok "$1"; then
+        echo_error "The address of the alerts must start with https://, without a space, a quote or a backslash"
+        return 1
+    fi
+    if ! alerts_send "$1" "$(hostname): swizzin's alerts are on. A message comes when box status finds a problem, and when none is left"; then
+        echo_error "The first message was refused, the alerts are left as they were (see $log)"
+        return 1
+    fi
+    write_if_changed "$alerts_info" "url=$1" 600 && alerts_units || return 1
+    # another address knows nothing yet
+    swizdb clear alerts/sent > /dev/null 2>&1
+    systemctl enable -q --now "${alerts_unit##*/}.timer" >> "$log" 2>&1 && return 0
+    echo_error "The timer of the alerts does not start (systemctl status ${alerts_unit##*/}.timer)"
+    return 1
+}
+
+# alerts_off: undoes alerts_on
+function alerts_off() {
+    remove_unit "${alerts_unit##*/}.timer" "${alerts_unit##*/}"
+    rm -f "$alerts_info"
+    swizdb clear alerts/sent > /dev/null 2>&1
+}
+
+# alerts_check: sends the problems of box status when they are not those sent last, or says that none is left. Fails when the
+# message is refused: the next check sends it again. So it does on a disk so full that what was sent cannot be noted. Does nothing
+# while box works: an app it upgrades is stopped, and that is no problem
+function alerts_check() {
+    local url problems rc=0 sum=none text locked=()
+    url=$(sed -n 's/^url=//p' "$alerts_info")
+    if ! alerts_url_ok "$url"; then
+        echo_error "No address to send the alerts to in $alerts_info: box alerts on"
+        return 1
+    fi
+    # none until the first box after a boot. /run is read-only here. Free again before the message is sent
+    [[ ! -f $alerts_box_lock ]] || locked=(flock -n -E 75 "$alerts_box_lock")
+    problems=$("${locked[@]}" bash /etc/swizzin/scripts/box status --problems) || rc=$?
+    ((rc != 75)) || return 0
+    if ((rc)) && [[ -z $problems ]]; then problems="box status cannot read the state of the server"; fi
+    # a disk that goes from 91% to 92% is the same problem
+    if [[ -n $problems ]]; then sum=$(sed -E 's/[0-9]+%/%/g' <<< "$problems" | sha256sum | cut -c1-16); fi
+    [[ $sum != "$(swizdb get alerts/sent 2> /dev/null || echo none)" ]] || return 0
+    text="$(hostname): no problem any more"
+    if [[ -n $problems ]]; then text="$(hostname), problems found by box status:"$'\n'"$problems"; fi
+    if ! alerts_send "$url" "$text"; then
+        echo_error "The alert could not be sent (see $log)"
+        return 1
+    fi
+    swizdb set alerts/sent "$sum"
+}

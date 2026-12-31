@@ -30,6 +30,8 @@ An empty cell: the command does nothing special there. A `—` cell: the command
 ## Commands that are not about one app
 
 - `setup.sh`: attended, `--unattend`, `--env`; run again after a failure, it keeps the user.
+- `box auto-updates on`: `unattended-upgrade --dry-run --debug` names Debian, `repo.jellyfin.org` and `deb.nodesource.com` in its allowed origins, and takes an older Jellyfin to the newest; `box status` says "applied every day", then not after `off`.
+- `box alerts on` with an ntfy topic: a first message comes. After `systemctl stop vsftpd` and `systemctl start swizzin-alerts`, one names vsftpd, a second start sends nothing, and one more says that no problem is left once vsftpd runs. Nothing is sent during a `box upgrade`.
 - `box update` twice in a row: the second one changes nothing and warns about nothing, but an nginx config that waits for `box upgrade nginx`.
 - The local ports: `nft list table inet swizzin_local` holds qBittorrent's, FileBrowser Quantum's and Jellyfin's; `runuser -u nobody -- curl http://127.0.0.1:<qBittorrent's port>/` gets "Connection refused", also after a reboot.
 - `box media-access jellyfin <folder>`: Jellyfin reads the folder and what is added to it, not the rest of the home.
